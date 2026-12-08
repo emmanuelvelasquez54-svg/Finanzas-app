@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/widget_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:text="Hoy puedes gastar" android:textColor="#B8C7F5" android:textSize="12sp"/>
+        <TextView android:id="@+id/widget_days" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="" android:textColor="#B8C7F5" android:textSize="11sp"/>
+    </LinearLayout>
+    <TextView android:id="@+id/widget_available" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="$0" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/widget_daily" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="" android:textColor="#B8C7F5" android:textSize="12sp"/>
+    <ProgressBar android:id="@+id/widget_progress" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="10dp"
+        android:max="100" android:progress="0" android:indeterminate="false"
+        android:progressDrawable="@drawable/widget_progress"/>
+    <TextView android:id="@+id/widget_budget" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:text="" android:textColor="#B8C7F5" android:textSize="11sp"/>
+
+    <LinearLayout android:id="@+id/cat1_row" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:layout_marginTop="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <TextView android:id="@+id/cat1_name" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="" android:textColor="#FFFFFF" android:textSize="12sp"/>
+            <TextView android:id="@+id/cat1_val" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="" android:textColor="#B8C7F5" android:textSize="11sp"/>
+        </LinearLayout>
+        <ProgressBar android:id="@+id/cat1_bar" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="3dp"
+            android:max="100" android:progress="0" android:indeterminate="false"
+            android:progressDrawable="@drawable/widget_progress"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/cat2_row" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:layout_marginTop="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <TextView android:id="@+id/cat2_name" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="" android:textColor="#FFFFFF" android:textSize="12sp"/>
+            <TextView android:id="@+id/cat2_val" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="" android:textColor="#B8C7F5" android:textSize="11sp"/>
+        </LinearLayout>
+        <ProgressBar android:id="@+id/cat2_bar" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="3dp"
+            android:max="100" android:progress="0" android:indeterminate="false"
+            android:progressDrawable="@drawable/widget_progress"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/cat3_row" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:layout_marginTop="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <TextView android:id="@+id/cat3_name" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="" android:textColor="#FFFFFF" android:textSize="12sp"/>
+            <TextView android:id="@+id/cat3_val" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="" android:textColor="#B8C7F5" android:textSize="11sp"/>
+        </LinearLayout>
+        <ProgressBar android:id="@+id/cat3_bar" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="3dp"
+            android:max="100" android:progress="0" android:indeterminate="false"
+            android:progressDrawable="@drawable/widget_progress"/>
+    </LinearLayout>
+    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:orientation="horizontal">
+        <TextView android:id="@+id/widget_btn_expense" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginEnd="4dp" android:padding="10dp" android:gravity="center"
+            android:text="− Gasto" android:textColor="#FFFFFF" android:textStyle="bold" android:background="@drawable/widget_btn_red"/>
+        <TextView android:id="@+id/widget_btn_income" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="4dp" android:layout_marginEnd="4dp" android:padding="10dp" android:gravity="center"
+            android:text="+ Ingreso" android:textColor="#FFFFFF" android:textStyle="bold" android:background="@drawable/widget_btn_green"/>
+        <TextView android:id="@+id/widget_btn_scan" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="4dp" android:padding="10dp" android:gravity="center"
+            android:text="Factura" android:textColor="#FFFFFF" android:textStyle="bold" android:background="@drawable/widget_btn_glass"/>
+    </LinearLayout>
+</LinearLayout>
