@@ -369,6 +369,8 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_LONG).show()
     var notif by remember { mutableStateOf(Reminders.enabled(ctx)) }
     var pdfOffset by remember { mutableIntStateOf(0) }
+    var pdfKind by remember { mutableStateOf("MONTH") }
+    var showPdf by remember { mutableStateOf(false) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { Reminders.set(ctx, true); notif = true } else toast("Sin permiso de notificaciones")
     }
@@ -376,7 +378,7 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
         if (uri != null) scope.launch { toast(vm.writeXlsx(uri)) }
     }
     val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) scope.launch { toast(vm.writePdf(uri, pdfOffset)) }
+        if (uri != null) scope.launch { toast(vm.writePdf(uri, pdfKind, pdfOffset)) }
     }
 
     val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -440,8 +442,7 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
         item { Text("Informes", fontWeight = FontWeight.SemiBold) }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { pdfOffset = 0; exportPdf.launch("informe-mes-actual.pdf") }) { Text("PDF mes actual") }
-                OutlinedButton(onClick = { pdfOffset = 1; exportPdf.launch("informe-mes-pasado.pdf") }) { Text("PDF mes pasado") }
+                OutlinedButton(onClick = { showPdf = true }) { Text("Informe PDF por período") }
                 OutlinedButton(onClick = { exportXlsx.launch("finanzas-movimientos.xlsx") }) { Text("Excel (.xlsx)") }
             }
         }
@@ -456,6 +457,30 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
                 OutlinedButton(onClick = { exportCsv.launch("finanzas-movimientos.csv") }) { Text("Exportar CSV") }
             }
         }
+    }
+
+    if (showPdf) {
+        AlertDialog(
+            onDismissRequest = { showPdf = false },
+            title = { Text("Informe en PDF") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Período", color = Silver, fontSize = 12.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("WEEK" to "Semana", "MONTH" to "Mes", "QUARTER" to "Trimestre", "SEMESTER" to "Semestre", "YEAR" to "Año").forEach { (k, n) ->
+                            FilterChip(pdfKind == k, { pdfKind = k }, label = { Text(n) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(pdfOffset == 0, { pdfOffset = 0 }, label = { Text("Actual") })
+                        FilterChip(pdfOffset == 1, { pdfOffset = 1 }, label = { Text("Anterior") })
+                    }
+                    Text(Report.range(pdfKind, pdfOffset).label, color = Silver, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPdf = false; exportPdf.launch("informe-" + pdfKind.lowercase() + ".pdf") }) { Text("Crear PDF") } },
+            dismissButton = { TextButton(onClick = { showPdf = false }) { Text("Cancelar") } }
+        )
     }
 
     if (showTransfer) TransferDialog(accounts, txs, onDismiss = { showTransfer = false }) { f, t, a -> vm.transfer(f, t, a); showTransfer = false }

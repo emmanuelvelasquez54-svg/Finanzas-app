@@ -77,9 +77,9 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) { "Error: ${e.message}" }
     }
 
-    suspend fun writePdf(uri: Uri, offset: Int): String = withContext(Dispatchers.IO) {
+    suspend fun writePdf(uri: Uri, kind: String, offset: Int): String = withContext(Dispatchers.IO) {
         try {
-            val bytes = Report.build(dao.allTxs(), dao.allPockets(), dao.allDebts(), offset)
+            val bytes = Report.build(dao.allTxs(), dao.allPockets(), dao.allDebts(), kind, offset)
             getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
             "Informe PDF guardado"
         } catch (e: Exception) { "Error: ${e.message}" }

@@ -32,7 +32,7 @@ fun PlanScreen(
             4 -> DebtsTab(vm, txs, debts, accounts)
             5 -> RecurringTab(vm, recurrings, accounts)
             6 -> ReceivableTab(vm, receivables, accounts)
-            else -> CalendarTab(debts)
+            else -> MonthCalendarTab(txs, debts, recurrings)
         }
     }
 }
@@ -42,8 +42,12 @@ private fun PlanTab(vm: FinanzasViewModel, s: Summary, debts: List<Debt>, pocket
     var incomeText by remember { mutableStateOf("") }
     var plan by remember { mutableStateOf<List<PlanLine>?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
-    val edits = remember(plan) { mutableStateListOf<String>().apply { plan?.forEach { add(it.amount.toString()) } } }
+    // Se leen los estados FUERA del LazyColumn para que "plan" y "edits" siempre coincidan.
+    val p = plan
+    val edits = remember(p) { mutableStateListOf<String>().apply { p?.forEach { add(it.amount.toString()) } } }
     val free = maxOf(s.free, 0L)
+    val total = edits.sumOf { it.toLongOrNull() ?: 0L }
+    val errMsg = err
 
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text("Mi plan financiero", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
@@ -56,28 +60,26 @@ private fun PlanTab(vm: FinanzasViewModel, s: Summary, debts: List<Debt>, pocket
                 plan = buildPlan(incomeText.toLong(), s, debts, pockets, goals); err = null
             }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Calcular propuesta") }
         }
-        val p = plan
         if (p != null) {
             if (p.isEmpty()) item { Text("No hay nada que asignar: faltan bolsillos con presupuesto mensual, deudas o metas, o no hay dinero libre.", color = Silver) }
             p.forEachIndexed { i, line ->
                 item {
                     Panel {
                         Text(line.label, fontWeight = FontWeight.SemiBold)
-                        NumField("Valor (COP)", edits[i]) { edits[i] = it }
+                        NumField("Valor (COP)", edits.getOrElse(i) { "" }) { if (i < edits.size) edits[i] = it }
                         Text(line.why, color = Silver, fontSize = 12.sp)
                     }
                 }
             }
             if (p.isNotEmpty()) {
-                val total = edits.sumOf { it.toLongOrNull() ?: 0L }
                 item { Text("Total propuesto: ${money(total)}", fontWeight = FontWeight.SemiBold) }
-                err?.let { e -> item { Text(e, color = Red) } }
+                errMsg?.let { e -> item { Text(e, color = Red) } }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             if (total > free) err = "El total supera tu dinero libre (${money(free)})."
                             else {
-                                vm.applyPlan(p.mapIndexed { i, l -> l.copy(amount = edits[i].toLongOrNull() ?: 0L) })
+                                vm.applyPlan(p.mapIndexed { i, l -> l.copy(amount = edits.getOrElse(i) { "0" }.toLongOrNull() ?: 0L) })
                                 plan = null; incomeText = ""; err = null
                             }
                         }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Aceptar plan") }
