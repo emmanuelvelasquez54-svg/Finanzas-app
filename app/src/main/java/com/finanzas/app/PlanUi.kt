@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -40,54 +41,53 @@ fun PlanScreen(
 @Composable
 private fun PlanTab(vm: FinanzasViewModel, s: Summary, debts: List<Debt>, pockets: List<Pocket>, goals: List<Goal>) {
     var incomeText by remember { mutableStateOf("") }
-    var plan by remember { mutableStateOf<List<PlanLine>?>(null) }
+    var plan by remember { mutableStateOf<List<PlanLine>>(emptyList()) }
+    var amounts by remember { mutableStateOf<List<String>>(emptyList()) }
+    var calculated by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    // Se leen los estados FUERA del LazyColumn para que "plan" y "edits" siempre coincidan.
-    val p = plan
-    val edits = remember(p) { mutableStateListOf<String>().apply { p?.forEach { add(it.amount.toString()) } } }
     val free = maxOf(s.free, 0L)
-    val total = edits.sumOf { it.toLongOrNull() ?: 0L }
-    val errMsg = err
+    fun amountAt(i: Int): Long = amounts.getOrNull(i)?.toLongOrNull() ?: 0L
+    val total = plan.indices.sumOf { amountAt(it) }
 
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Mi plan financiero", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
-        item {
-            Text("Dinero libre por asignar: ${money(free)}. El plan solo reparte dinero que no está ya comprometido.", color = Silver, fontSize = 13.sp)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Mi plan financiero", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Dinero libre por asignar: ${money(free)}. El plan solo reparte dinero que no está ya comprometido.", color = Silver, fontSize = 13.sp)
+        NumField("¿Cuánto quieres distribuir? (COP)", incomeText) { incomeText = it }
+        Button(enabled = (incomeText.toLongOrNull() ?: 0L) > 0, onClick = {
+            try {
+                val built = buildPlan(incomeText.toLong(), s, debts, pockets, goals)
+                plan = built; amounts = built.map { it.amount.toString() }; calculated = true; err = null
+            } catch (e: Exception) { err = "No se pudo calcular: ${e.message ?: e.javaClass.simpleName}" }
+        }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Calcular propuesta") }
+
+        if (calculated && plan.isEmpty()) {
+            Text("No hay nada que asignar: faltan bolsillos con presupuesto mensual, deudas o metas, o no hay dinero libre.", color = Silver)
         }
-        item { NumField("¿Cuánto quieres distribuir? (COP)", incomeText) { incomeText = it } }
-        item {
-            Button(enabled = (incomeText.toLongOrNull() ?: 0L) > 0, onClick = {
-                plan = buildPlan(incomeText.toLong(), s, debts, pockets, goals); err = null
-            }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Calcular propuesta") }
-        }
-        if (p != null) {
-            if (p.isEmpty()) item { Text("No hay nada que asignar: faltan bolsillos con presupuesto mensual, deudas o metas, o no hay dinero libre.", color = Silver) }
-            p.forEachIndexed { i, line ->
-                item {
-                    Panel {
-                        Text(line.label, fontWeight = FontWeight.SemiBold)
-                        NumField("Valor (COP)", edits.getOrElse(i) { "" }) { if (i < edits.size) edits[i] = it }
-                        Text(line.why, color = Silver, fontSize = 12.sp)
-                    }
-                }
-            }
-            if (p.isNotEmpty()) {
-                item { Text("Total propuesto: ${money(total)}", fontWeight = FontWeight.SemiBold) }
-                errMsg?.let { e -> item { Text(e, color = Red) } }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            if (total > free) err = "El total supera tu dinero libre (${money(free)})."
-                            else {
-                                vm.applyPlan(p.mapIndexed { i, l -> l.copy(amount = edits.getOrElse(i) { "0" }.toLongOrNull() ?: 0L) })
-                                plan = null; incomeText = ""; err = null
-                            }
-                        }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Aceptar plan") }
-                        OutlinedButton(onClick = { plan = null; err = null }) { Text("Rechazar") }
-                    }
-                }
+        plan.forEachIndexed { i, line ->
+            Panel {
+                Text(line.label, fontWeight = FontWeight.SemiBold)
+                NumField("Valor (COP)", amounts.getOrNull(i) ?: "") { v -> amounts = amounts.mapIndexed { j, old -> if (j == i) v else old } }
+                Text(line.why, color = Silver, fontSize = 12.sp)
             }
         }
+        if (plan.isNotEmpty()) {
+            Text("Total propuesto: ${money(total)}", fontWeight = FontWeight.SemiBold)
+            err?.let { Text(it, color = Red) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    if (total > free) err = "El total supera tu dinero libre (${money(free)})."
+                    else {
+                        vm.applyPlan(plan.mapIndexed { i, l -> l.copy(amount = amountAt(i)) })
+                        plan = emptyList(); amounts = emptyList(); calculated = false; incomeText = ""; err = null
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Aceptar plan") }
+                OutlinedButton(onClick = { plan = emptyList(); amounts = emptyList(); calculated = false; err = null }) { Text("Rechazar") }
+            }
+        } else err?.let { Text(it, color = Red) }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
