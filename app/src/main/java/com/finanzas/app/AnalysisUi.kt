@@ -20,7 +20,7 @@ fun AnalysisScreen(
     accounts: List<Account>, recurrings: List<Recurring>, receivables: List<Receivable>
 ) {
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("Asistente", "Gráficos", "Cierre", "Salud", "Hormiga", "Proyección", "Simulador", "Retos")
+    val names = listOf("Asistente", "Gráficos", "Cierre", "Salud", "Hormiga", "Proyección", "Simulador", "Retos", "Deudas")
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, top = 12.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             names.forEachIndexed { i, n -> FilterChip(sub == i, { sub = i }, label = { Text(n) }) }
@@ -33,7 +33,8 @@ fun AnalysisScreen(
             4 -> AntTab(txs)
             5 -> ProjectionTab(s, txs, debts)
             6 -> SimulatorTab(s, debts, pockets)
-            else -> ChallengesTab(txs, pockets)
+            7 -> ChallengesTab(txs, pockets)
+            else -> DebtPayoffTab(debts)
         }
     }
 }

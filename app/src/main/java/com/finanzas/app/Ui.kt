@@ -259,7 +259,16 @@ private fun Movements(txs: List<Tx>, accounts: List<Account>, pockets: List<Pock
     var toDelete by remember { mutableStateOf<Tx?>(null) }
     var filter by remember { mutableStateOf("ALL") }
     var viewing by remember { mutableStateOf<String?>(null) }
-    val shown = when (filter) { "ALL" -> txs; "RECEIPT" -> txs.filter { it.attachment != null }; else -> txs.filter { it.type == filter } }
+    var query by remember { mutableStateOf("") }
+    var lastDeleted by remember { mutableStateOf<Tx?>(null) }
+    val mctx = LocalContext.current
+    val ld = lastDeleted
+    val base = when (filter) { "ALL" -> txs; "RECEIPT" -> txs.filter { it.attachment != null }; else -> txs.filter { it.type == filter } }
+    val q = query.trim().lowercase()
+    val qd = q.filter { it.isDigit() }
+    val shown = if (q.isEmpty()) base else base.filter {
+        it.category.lowercase().contains(q) || it.description.lowercase().contains(q) || (qd.isNotEmpty() && it.amount.toString().contains(qd))
+    }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Movimientos", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
         item {
@@ -269,6 +278,16 @@ private fun Movements(txs: List<Tx>, accounts: List<Account>, pockets: List<Pock
                 FilterChip(filter == "INCOME", { filter = "INCOME" }, label = { Text("Ingresos") })
                 FilterChip(filter == "TRANSFER", { filter = "TRANSFER" }, label = { Text("Transf.") })
                 FilterChip(filter == "RECEIPT", { filter = "RECEIPT" }, label = { Text("Facturas") })
+            }
+        }
+        item { TextF("Buscar (texto o valor)", query) { query = it } }
+        if (ld != null) item {
+            Panel {
+                Text("Eliminaste: ${ld.category} ${money(ld.amount)}", fontSize = 13.sp)
+                Row {
+                    TextButton(onClick = { vm.restoreTx(ld); lastDeleted = null }) { Text("Deshacer") }
+                    TextButton(onClick = { vm.purgeFile(ld); lastDeleted = null }) { Text("Cerrar", color = Silver) }
+                }
             }
         }
         if (shown.isEmpty()) item { Text("Sin movimientos para mostrar.", color = Silver) }
@@ -297,6 +316,9 @@ private fun Movements(txs: List<Tx>, accounts: List<Account>, pockets: List<Pock
                 if (t.description.isNotBlank()) Text(t.description, fontSize = 14.sp)
                 Spacer(Modifier.height(6.dp))
                 if (t.attachment != null) OutlinedButton(onClick = { viewing = t.attachment; selected = null }, modifier = Modifier.fillMaxWidth()) { Text("Ver factura") }
+                else OutlinedButton(onClick = {
+                    mctx.startActivity(android.content.Intent(mctx, ScanActivity::class.java).putExtra("attachTo", t.id)); selected = null
+                }, modifier = Modifier.fillMaxWidth()) { Text("Adjuntar factura (foto o archivo)") }
                 if (editable) {
                     Button(onClick = { editing = t; selected = null }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Editar") }
                     OutlinedButton(onClick = { vm.addTx(t.type, t.amount, t.category, t.accountId, t.description); selected = null }, modifier = Modifier.fillMaxWidth()) { Text("Duplicar (con fecha de hoy)") }
@@ -328,7 +350,7 @@ private fun Movements(txs: List<Tx>, accounts: List<Account>, pockets: List<Pock
             onDismissRequest = { toDelete = null },
             title = { Text("¿Eliminar movimiento?") },
             text = { Text("${t.category}: ${money(t.amount)}. Se actualizarán saldos, bolsillos y deudas relacionados.") },
-            confirmButton = { TextButton(onClick = { vm.deleteTx(t); toDelete = null }) { Text("Eliminar") } },
+            confirmButton = { TextButton(onClick = { lastDeleted?.let { vm.purgeFile(it) }; vm.deleteTx(t); lastDeleted = t; toDelete = null }) { Text("Eliminar") } },
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancelar") } }
         )
     }
@@ -366,6 +388,13 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
     var initial by remember { mutableStateOf("") }
     var showTransfer by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf<Uri?>(null) }
+    var editAcc by remember { mutableStateOf<Account?>(null) }
+    var importPick by remember { mutableStateOf(false) }
+    var importAccId by remember { mutableLongStateOf(0L) }
+    var showHelp by remember { mutableStateOf(false) }
+    var lockDelay by remember { mutableLongStateOf(Security.lockDelay(ctx)) }
+    val receiptFiles = remember(txs) { java.io.File(ctx.filesDir, "receipts").listFiles() ?: emptyArray() }
+    val receiptsText = "Facturas guardadas: ${receiptFiles.size} archivos · " + "%.1f".format(receiptFiles.sumOf { it.length() } / 1_048_576.0) + " MB"
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_LONG).show()
     var notif by remember { mutableStateOf(Reminders.enabled(ctx)) }
     var pdfOffset by remember { mutableIntStateOf(0) }
@@ -390,14 +419,18 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) confirmRestore = uri
     }
+    val importCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { toast(vm.importCsv(uri, importAccId)) }
+    }
 
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text("Perfil y ajustes", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
 
         item { Text("Cuentas", fontWeight = FontWeight.SemiBold) }
         items(accounts) { a ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(a.name); Text(money(balanceOf(a, txs)), color = Silver)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(a.name, Modifier.weight(1f)); Text(money(balanceOf(a, txs)), color = Silver)
+                TextButton(onClick = { editAcc = a }) { Text("Editar", fontSize = 12.sp) }
             }
         }
         item { TextF("Nueva cuenta (Nequi, Daviplata, banco...)", name) { name = it } }
@@ -413,7 +446,15 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
         item { HorizontalDivider() }
         item { Text("Seguridad", fontWeight = FontWeight.SemiBold) }
         if (hasPin) {
-            item { Text("Bloqueo con PIN activo (con huella si tu teléfono la tiene). Se bloquea al salir de la app.", color = Silver, fontSize = 12.sp) }
+            item { Text("Bloqueo con PIN activo (con huella si tu teléfono la tiene).", color = Silver, fontSize = 12.sp) }
+            item { Text("Pedir el PIN después de estar en segundo plano:", color = Silver, fontSize = 12.sp) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0L to "Al salir", 60_000L to "1 min", 300_000L to "5 min").forEach { (ms, label) ->
+                        FilterChip(lockDelay == ms, { lockDelay = ms; Security.setLockDelay(ctx, ms) }, label = { Text(label) })
+                    }
+                }
+            }
             item { OutlinedButton(onClick = { Security.clear(ctx); hasPin = false }) { Text("Quitar PIN") } }
         } else {
             item { NumField("Crear PIN (4 a 6 dígitos)", pin) { pin = it.take(6) } }
@@ -455,8 +496,37 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
                 Button(onClick = { exportJson.launch("finanzas-respaldo.json") }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Crear respaldo") }
                 OutlinedButton(onClick = { restore.launch(arrayOf("*/*")) }) { Text("Restaurar") }
                 OutlinedButton(onClick = { exportCsv.launch("finanzas-movimientos.csv") }) { Text("Exportar CSV") }
+                OutlinedButton(onClick = { importPick = true }) { Text("Importar extracto (CSV)") }
             }
         }
+        item { Text(receiptsText + ". Las imágenes de facturas no entran en el respaldo.", color = Silver, fontSize = 12.sp) }
+
+        item { HorizontalDivider() }
+        item { Text("Ayuda", fontWeight = FontWeight.SemiBold) }
+        item { OutlinedButton(onClick = { showHelp = true }) { Text("Manual de uso") } }
+    }
+
+    if (showHelp) ManualDialog { showHelp = false }
+    if (importPick) AccountPickDialog("¿A qué cuenta pertenece el extracto?", accounts, { importPick = false }) { id ->
+        importAccId = id; importPick = false; importCsv.launch(arrayOf("*/*"))
+    }
+    editAcc?.let { a ->
+        var n by remember(a.id) { mutableStateOf(a.name) }
+        var ini by remember(a.id) { mutableStateOf(a.initialBalance.toString()) }
+        AlertDialog(
+            onDismissRequest = { editAcc = null },
+            title = { Text("Editar cuenta") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextF("Nombre", n) { n = it }
+                    NumField("Saldo inicial (COP)", ini) { ini = it }
+                    Text("El saldo inicial es con el que empezó la cuenta; los movimientos se suman o restan a partir de ahí.", color = Silver, fontSize = 12.sp)
+                    TextButton(onClick = { scope.launch { toast(vm.deleteAccount(a)) }; editAcc = null }) { Text("Eliminar cuenta", color = Red) }
+                }
+            },
+            confirmButton = { TextButton(enabled = n.isNotBlank(), onClick = { vm.updateAccount(a.id, n, ini.toLongOrNull() ?: 0L); editAcc = null }) { Text("Guardar") } },
+            dismissButton = { TextButton(onClick = { editAcc = null }) { Text("Cancelar") } }
+        )
     }
 
     if (showPdf) {

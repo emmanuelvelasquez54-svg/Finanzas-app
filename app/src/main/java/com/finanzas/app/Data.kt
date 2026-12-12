@@ -122,6 +122,11 @@ interface FinDao {
     @Insert suspend fun insertGoal(g: Goal): Long
 
     @Update suspend fun updateTx(t: Tx)
+    @Update suspend fun updateAccount(a: Account)
+    @Delete suspend fun deleteAccount(a: Account)
+    @Query("SELECT * FROM transactions WHERE id = :id") suspend fun txById(id: Long): Tx?
+    @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :id OR toAccountId = :id") suspend fun txCountForAccount(id: Long): Int
+    @Query("SELECT COUNT(*) FROM recurrings WHERE accountId = :id") suspend fun recurringCountForAccount(id: Long): Int
     @Update suspend fun updatePocket(p: Pocket)
     @Update suspend fun updateDebt(d: Debt)
     @Update suspend fun updateGoal(g: Goal)

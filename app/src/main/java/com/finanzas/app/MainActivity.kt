@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -63,8 +64,16 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private var stoppedAt = 0L
+
+    override fun onStart() {
+        super.onStart()
+        if (stoppedAt > 0L && Security.hasPin(this) &&
+            SystemClock.elapsedRealtime() - stoppedAt >= Security.lockDelay(this)) locked = true
+    }
+
     override fun onStop() {
         super.onStop()
-        if (Security.hasPin(this)) locked = true
+        stoppedAt = SystemClock.elapsedRealtime()
     }
 }

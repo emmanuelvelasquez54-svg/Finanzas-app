@@ -33,6 +33,7 @@ import java.io.FileOutputStream
 /** Escanear factura: foto o archivo -> lectura automática -> confirmar -> se registra como gasto con la factura adjunta. */
 class ScanActivity : ComponentActivity() {
     private val photoFile by lazy { File(cacheDir, "scan.jpg") }
+    private val attachTo by lazy { intent.getLongExtra("attachTo", 0L) }
     private var stage by mutableStateOf("choose")
     private var parsed by mutableStateOf(Invoice.empty())
     private var attachment by mutableStateOf<String?>(null)
@@ -87,7 +88,14 @@ class ScanActivity : ComponentActivity() {
                         text = { CircularProgressIndicator() },
                         confirmButton = {}
                     )
-                    else -> if (accounts.isNotEmpty()) {
+                    else -> if (attachTo != 0L) {
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            repo.setAttachment(attachTo, attachment)
+                            FinanzasWidget.refreshAll(applicationContext)
+                            android.widget.Toast.makeText(applicationContext, "Factura adjuntada al movimiento", android.widget.Toast.LENGTH_SHORT).show()
+                            finish()
+                        }
+                    } else if (accounts.isNotEmpty()) {
                         val s = summary(accounts, txs, pockets, goals)
                         val desc = parsed.merchant + (parsed.dateMillis?.let { " (factura del ${dateLabel(it)})" } ?: "")
                         AddDialog(accounts, pockets, "EXPENSE",

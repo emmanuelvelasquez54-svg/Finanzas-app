@@ -66,7 +66,52 @@ class Repo(val db: AppDb) {
         t.pocketId?.let { id -> dao.pocketById(id)?.let { dao.updatePocket(it.copy(balance = it.balance + t.amount)) } }
         t.debtId?.let { id -> dao.debtById(id)?.let { dao.updateDebt(it.copy(remaining = it.remaining + t.amount)) } }
         dao.deleteTx(t)
-        t.attachment?.let { java.io.File(it).delete() }
+        // El archivo de la factura se conserva para poder deshacer; la pantalla lo borra al cerrar el aviso.
+    }
+
+    /** Deshacer una eliminación: vuelve a insertar el movimiento y reaplica su efecto en bolsillos y deudas. */
+    suspend fun restoreTx(t: Tx) = db.withTransaction {
+        t.pocketId?.let { id -> dao.pocketById(id)?.let { dao.updatePocket(it.copy(balance = it.balance - t.amount)) } }
+        t.debtId?.let { id -> dao.debtById(id)?.let { dao.updateDebt(it.copy(remaining = maxOf(it.remaining - t.amount, 0L))) } }
+        val keep = t.attachment?.takeIf { java.io.File(it).exists() }
+        dao.insertTx(t.copy(attachment = keep))
+    }
+
+    suspend fun setAttachment(txId: Long, path: String?) {
+        dao.txById(txId)?.let { dao.updateTx(it.copy(attachment = path)) }
+    }
+
+    suspend fun updateAccount(id: Long, name: String, initial: Long) {
+        if (name.isBlank()) return
+        dao.allAccounts().firstOrNull { it.id == id }?.let { dao.updateAccount(it.copy(name = name.trim(), initialBalance = initial)) }
+    }
+
+    /** Solo se elimina una cuenta sin movimientos ni recurrentes, y nunca la última. */
+    suspend fun deleteAccount(a: Account): String {
+        if (dao.allAccounts().size <= 1) return "Debes conservar al menos una cuenta."
+        if (dao.txCountForAccount(a.id) > 0 || dao.recurringCountForAccount(a.id) > 0)
+            return "Esa cuenta tiene movimientos o pagos recurrentes, así que no se puede eliminar. Puedes cambiarle el nombre."
+        dao.deleteAccount(a)
+        return "Cuenta eliminada."
+    }
+
+    /** Importa filas de un extracto. Devuelve (importadas, repetidas). */
+    suspend fun importRows(accountId: Long, rows: List<Importer.Row>): Pair<Int, Int> = db.withTransaction {
+        val day = 86_400_000L
+        val seen = dao.allTxs().filter { it.accountId == accountId }
+            .map { Triple(it.dateMillis / day, if (it.type == "EXPENSE") -it.amount else it.amount, it.description.lowercase().trim()) }
+            .toMutableSet()
+        var imported = 0
+        var dups = 0
+        for (r in rows) {
+            val key = Triple(r.date / day, r.amount, r.desc.lowercase().trim())
+            if (!seen.add(key)) { dups++; continue }
+            val expense = r.amount < 0
+            val cat = if (expense) Invoice.guessCategory(r.desc.lowercase()) else "Otros ingresos"
+            addTxInternal(if (expense) "EXPENSE" else "INCOME", Math.abs(r.amount), cat, accountId, r.desc.take(60), null, null, r.date)
+            imported++
+        }
+        Pair(imported, dups)
     }
 
     suspend fun addRecurring(name: String, type: String, amount: Long, category: String, accountId: Long, day: Int) {

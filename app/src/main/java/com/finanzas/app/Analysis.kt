@@ -141,3 +141,50 @@ fun closing(txs: List<Tx>, pockets: List<Pocket>, offset: Int): Closing {
     return Closing(monthSum(txs, "INCOME", offset), exp.sumOf { it.amount }, top,
         exp.sumOf { it.amount } - prevExp, ok, over, exp.filter { it.category == "Obligaciones" }.sumOf { it.amount })
 }
+
+
+// ---------- Simulador de pago de deudas (bola de nieve vs avalancha) ----------
+data class Payoff(val months: Int, val interest: Long, val order: List<String>, val finished: Boolean)
+
+/** rateBp = tasa anual en puntos básicos (24,5% -> 2450). Método: SNOWBALL (menor saldo primero) o AVALANCHE (mayor tasa primero). */
+fun simulatePayoff(debts: List<Debt>, rateBp: List<Long>, extra: Long, method: String): Payoff {
+    val n = debts.size
+    val bal = LongArray(n) { debts[it].remaining }
+    val mins = LongArray(n) { maxOf(debts[it].installment, 0L) }
+    val budget = mins.sum() + extra
+    if (bal.all { it <= 0L }) return Payoff(0, 0L, emptyList(), true)
+    if (budget <= 0L) return Payoff(0, 0L, emptyList(), false)
+    val order = mutableListOf<String>()
+    var interest = 0L
+    var month = 0
+    while (bal.any { it > 0L } && month < 600) {
+        month++
+        for (i in 0 until n) {
+            if (bal[i] > 0L) {
+                val add = bal[i] * rateBp[i] / 120000L
+                bal[i] += add
+                interest += add
+            }
+        }
+        var left = budget
+        for (i in 0 until n) {
+            if (bal[i] > 0L) {
+                val p = minOf(mins[i], bal[i], left)
+                bal[i] -= p
+                left -= p
+            }
+        }
+        while (left > 0L) {
+            val alive = (0 until n).filter { bal[it] > 0L }
+            if (alive.isEmpty()) break
+            val idx = if (method == "AVALANCHE") alive.maxWithOrNull(compareBy<Int>({ rateBp[it] }, { -bal[it] }))!! else alive.minByOrNull { bal[it] }!!
+            val p = minOf(left, bal[idx])
+            bal[idx] -= p
+            left -= p
+        }
+        for (i in 0 until n) {
+            if (bal[i] <= 0L && debts[i].remaining > 0L && debts[i].name !in order) order += debts[i].name
+        }
+    }
+    return Payoff(month, interest, order, bal.all { it <= 0L })
+}

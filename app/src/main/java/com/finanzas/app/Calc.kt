@@ -240,3 +240,38 @@ fun buildBudget(income: Long, pockets: List<Pocket>, debts: List<Debt>, recurrin
     return out
 }
 
+
+/** Sugerencias sobre el presupuesto que se está armando (automático o manual). */
+fun budgetSuggestions(income: Long, lines: List<BudgetLine>, infoTotal: Long, txs: List<Tx>): List<Hint> {
+    if (income <= 0 || lines.isEmpty()) return emptyList()
+    val out = mutableListOf<Hint>()
+    val total = lines.sumOf { it.amount } + infoTotal
+    if (total > income) out += Hint("Tu presupuesto supera tu ingreso por ${money(total - income)}. Baja alguna categoría.", true)
+    else if ((income - total) * 100 / income >= 5) out += Hint("Te sobran ${money(income - total)} sin asignar. Podrías sumarlos a ahorro o a una meta.", false)
+
+    val save = lines.filter { it.kind == "SAVE" }.sumOf { it.amount }
+    val pct = save * 100 / income
+    if (pct < 10) out += Hint("Estás destinando solo el $pct% de tu ingreso a ahorro. Una referencia común es entre 10% y 20%.", pct < 5)
+    if (lines.none { it.kind == "SAVE" && it.name.contains("emerg", ignoreCase = true) && it.amount > 0 })
+        out += Hint("Considera apartar algo cada mes para un fondo de emergencia (idealmente 3 meses de gastos).", false)
+
+    val committed = lines.filter { it.kind == "OBLIG" }.sumOf { it.amount } + infoTotal
+    if (committed * 100 / income > 50)
+        out += Hint("Tus compromisos fijos son el ${committed * 100 / income}% de tu ingreso. Es alto: evita nuevas deudas y revisa suscripciones.", true)
+
+    val avg = txs.filter { it.type == "EXPENSE" && (0..2).any { m -> inMonth(it.dateMillis, m) } }
+        .groupBy { it.category.lowercase() }.mapValues { e -> e.value.sumOf { x -> x.amount } / 3 }
+    for (l in lines.filter { it.kind == "SPEND" }) {
+        val a = avg[l.name.lowercase()] ?: continue
+        if (a <= 0) continue
+        if (l.amount < a * 9 / 10)
+            out += Hint("En «${l.name}» gastas en promedio ${money(a)} al mes y presupuestas ${money(l.amount)}. Súbelo o recorta ese gasto.", true)
+        else if (l.amount > a * 3 / 2 && l.amount - a > 20000)
+            out += Hint("En «${l.name}» presupuestas ${money(l.amount)} pero gastas en promedio ${money(a)}. Podrías bajarlo y pasar la diferencia a ahorro.", false)
+    }
+    val names = lines.map { it.name.lowercase() }.toSet()
+    avg.filter { it.key !in names && it.value > 0 && it.key != "obligaciones" && it.key != "transferencia" && it.key != "cobros" }
+        .entries.sortedByDescending { it.value }.take(2)
+        .forEach { out += Hint("Gastas en promedio ${money(it.value)} al mes en «${it.key}» y no tiene presupuesto. Agrégala.", false) }
+    return out.sortedByDescending { it.warn }.take(6)
+}

@@ -23,7 +23,7 @@ object Invoice {
     private fun nums(line: String): List<Long> =
         numRe.findAll(line).mapNotNull { parseAmount(it.value) }.filter { it in 500L..50_000_000L }.toList()
 
-    private fun guessCategory(lower: String): String = when {
+    fun guessCategory(lower: String): String = when {
         Regex("restaurante|cafe|café|panader|supermercado|exito|éxito|olimpica|olímpica|tienda|carulla|jumbo|d1|ara |pizza|burger|comida|almuerzo").containsMatchIn(lower) -> "Alimentación"
         Regex("gasolina|terpel|primax|texaco|biomax|taxi|uber|didi|peaje|parqueadero|transmilenio").containsMatchIn(lower) -> "Transporte"
         Regex("droguer|farmacia|clinica|clínica|medic|cruz verde|eps|laboratorio").containsMatchIn(lower) -> "Salud"

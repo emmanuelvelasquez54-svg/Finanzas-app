@@ -30,6 +30,10 @@ object Security {
 
     fun clear(c: Context) { prefs(c).edit().clear().apply() }
 
+    /** Milisegundos que la app puede estar en segundo plano antes de pedir el PIN otra vez (0 = siempre). */
+    fun lockDelay(c: Context): Long = prefs(c).getLong("lockDelay", 0L)
+    fun setLockDelay(c: Context, ms: Long) { prefs(c).edit().putLong("lockDelay", ms).apply() }
+
     fun biometric(activity: FragmentActivity, onOk: () -> Unit) {
         val bm = BiometricManager.from(activity)
         if (bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) != BiometricManager.BIOMETRIC_SUCCESS) return

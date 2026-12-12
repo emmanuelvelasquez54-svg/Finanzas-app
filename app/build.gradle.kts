@@ -11,8 +11,8 @@ android {
         applicationId = "com.finanzas.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.6.1"
+        versionCode = 12
+        versionName = "0.9.0"
     }
     buildTypes {
         release { isMinifyEnabled = false }

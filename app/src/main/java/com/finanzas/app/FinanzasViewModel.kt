@@ -47,6 +47,24 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun deleteTx(t: Tx) = run { deleteTx(t) }
+    fun restoreTx(t: Tx) = run { restoreTx(t) }
+    fun purgeFile(t: Tx) { t.attachment?.let { try { java.io.File(it).delete() } catch (_: Exception) { } } }
+    fun updateAccount(id: Long, name: String, initial: Long) = run { updateAccount(id, name, initial) }
+    suspend fun deleteAccount(a: Account): String = repo.deleteAccount(a)
+
+    suspend fun importCsv(uri: Uri, accountId: Long): String = withContext(Dispatchers.IO) {
+        try {
+            if (accountId == 0L) return@withContext "Elige una cuenta."
+            val bytes = getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            var text = String(bytes, Charsets.UTF_8)
+            if (text.contains('\uFFFD')) text = String(bytes, Charsets.ISO_8859_1)
+            val res = Importer.parse(text)
+            if (res.error != null) return@withContext res.error
+            val (ok, dups) = repo.importRows(accountId, res.rows)
+            FinanzasWidget.refreshAll(getApplication())
+            "Importados $ok movimientos" + (if (dups > 0) ", $dups repetidos omitidos" else "") + (if (res.invalid > 0) ", ${res.invalid} filas no válidas" else "") + "."
+        } catch (e: Exception) { "No se pudo importar: ${e.message ?: e.javaClass.simpleName}" }
+    }
     fun setPocketTarget(id: Long, target: Long) = run { setPocketTarget(id, target) }
     fun transfer(from: Long, to: Long, amount: Long) = run { transfer(from, to, amount) }
     fun addAccount(name: String, initial: Long) = run { addAccount(name, initial) }
