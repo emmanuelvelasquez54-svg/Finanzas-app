@@ -143,12 +143,23 @@ fun FinanzasApp(vm: FinanzasViewModel) {
 }
 
 @Composable
+private fun RowScope.HeroStat(label: String, value: String) {
+    Column(Modifier.weight(1f)) {
+        Text(label, color = Color(0xFFBFD0FF), fontSize = 11.sp)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 private fun Dashboard(
     s: Summary, accounts: List<Account>, txs: List<Tx>, pockets: List<Pocket>,
     debts: List<Debt>, recurrings: List<Recurring>, onGo: (Int) -> Unit, onDistribute: () -> Unit, onQuick: (String) -> Unit
 ) {
     val inc = monthSum(txs, "INCOME")
     val exp = monthSum(txs, "EXPENSE")
+    val spentToday = txs.filter { it.type == "EXPENSE" && isToday(it.dateMillis) }.sumOf { it.amount }
+    val bstat = budgetStat(pockets, txs)
+    val next = nextDue(debts, recurrings)
     val tips = mutableListOf<String>()
     if (txs.none { it.type == "INCOME" }) tips += "Empieza registrando tu primer ingreso con el botón «+ Ingreso»."
     val pend = pendingRecurrings(recurrings).size
@@ -165,10 +176,25 @@ private fun Dashboard(
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14337F)), modifier = Modifier.fillMaxWidth(),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Hoy puedes gastar", color = Color(0xFFBFD0FF), fontSize = 14.sp)
-                    Text(money(s.daily), fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Text("Esta semana: ${money(s.weekly)}  ·  Este mes: ${money(s.spendable)}", color = Color(0xFFBFD0FF), fontSize = 13.sp)
+                    Text("Dinero disponible para gastar", color = Color(0xFFBFD0FF), fontSize = 14.sp)
+                    Text(money(s.spendable), fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                    Text("Hoy puedes gastar ${money(s.daily)}  ·  Esta semana ${money(s.weekly)}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text("Quedan ${s.daysLeft} días " + (if (Payday.freqState == "MONTH") "del mes" else "de este período de pago") + ". Se calcula con tu dinero libre y tus bolsillos de gasto.", color = Color(0xFFBFD0FF), fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    HorizontalDivider(color = Color(0x33FFFFFF))
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeroStat("En cuentas", money(s.total))
+                        HeroStat("Apartado", money(s.reserved))
+                        HeroStat("Libre", money(maxOf(s.free, 0L)))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeroStat("Gastado hoy", money(spentToday))
+                        HeroStat("Gastado en el mes", money(exp))
+                        HeroStat("Presupuesto", if (bstat.target > 0) money(maxOf(bstat.target - bstat.spent, 0L)) + " restante" else "Sin definir")
+                    }
+                    next?.let { n ->
+                        Text("Próximo pago: ${n.name} · ${money(n.amount)} " + dueText(n), color = Amber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

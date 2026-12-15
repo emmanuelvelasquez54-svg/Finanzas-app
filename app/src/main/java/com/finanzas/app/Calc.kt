@@ -294,3 +294,21 @@ fun distributeIncome(income: Long, freq: String, pockets: List<Pocket>): List<Pl
         PlanLine(p.name, amounts[i], "Su parte de este ingreso según tu presupuesto (${money(p.monthlyTarget)} al mes, por $periodo).", p.name)
     }.filter { it.amount > 0 }
 }
+
+fun isToday(ms: Long): Boolean {
+    val a = Calendar.getInstance()
+    val b = Calendar.getInstance().apply { timeInMillis = ms }
+    return a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+}
+
+data class NextDue(val name: String, val amount: Long, val days: Int)
+
+/** Próximo pago: la cuota de deuda o el gasto recurrente que vence primero. */
+fun nextDue(debts: List<Debt>, recurrings: List<Recurring>): NextDue? {
+    val c = mutableListOf<NextDue>()
+    debts.filter { it.remaining > 0 }.forEach { c += NextDue(it.name, minOf(it.installment, it.remaining), daysUntil(it.dueDay)) }
+    recurrings.filter { it.type == "EXPENSE" }.forEach { c += NextDue(it.name, it.amount, daysUntil(it.dayOfMonth)) }
+    return c.minByOrNull { it.days }
+}
+
+fun dueText(n: NextDue): String = when (n.days) { 0 -> "hoy"; 1 -> "mañana"; else -> "en ${n.days} días" }

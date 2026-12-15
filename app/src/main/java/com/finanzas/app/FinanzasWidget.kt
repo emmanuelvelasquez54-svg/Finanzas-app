@@ -26,33 +26,39 @@ class FinanzasWidget : AppWidgetProvider() {
                 val pockets = runBlocking { dao.allPockets() }
                 val s = runBlocking { summary(dao.allAccounts(), txs, pockets, dao.allGoals(), Payday.daysLeft(Payday.freq(context))) }
                 val b = budgetStat(pockets, txs)
+                val debts = runBlocking { dao.allDebts() }
+                val recs = runBlocking { dao.allRecurrings() }
+                val next = nextDue(debts, recs)
+                val today = txs.filter { it.type == "EXPENSE" && isToday(it.dateMillis) }.sumOf { it.amount }
                 val cats = pockets.filter { it.kind == "SPEND" && it.monthlyTarget > 0 }.map { p ->
                     Cat(p.name, txs.filter { it.pocketId == p.id && it.type == "EXPENSE" && isThisMonth(it.dateMillis) }.sumOf { it.amount }, p.monthlyTarget)
                 }.sortedByDescending { it.spent * 100 / it.target }.take(3)
-                for (id in ids) mgr.updateAppWidget(id, views(context, s, b, cats))
+                for (id in ids) mgr.updateAppWidget(id, views(context, s, b, cats, today, next))
             } finally {
                 pending.finish()
             }
         }.start()
     }
 
-    private fun views(ctx: Context, s: Summary, b: BudgetStat, cats: List<Cat>): RemoteViews {
-        val medium = build(ctx, R.layout.widget_finanzas, s, b, cats)
+    private fun views(ctx: Context, s: Summary, b: BudgetStat, cats: List<Cat>, today: Long, next: NextDue?): RemoteViews {
+        val medium = build(ctx, R.layout.widget_finanzas, s, b, cats, today, next)
         if (Build.VERSION.SDK_INT < 31) return medium
-        val small = build(ctx, R.layout.widget_small, s, b, cats)
-        val large = build(ctx, R.layout.widget_large, s, b, cats)
-        return RemoteViews(mapOf(SizeF(110f, 110f) to small, SizeF(250f, 110f) to medium, SizeF(250f, 230f) to large))
+        val small = build(ctx, R.layout.widget_small, s, b, cats, today, next)
+        val large = build(ctx, R.layout.widget_large, s, b, cats, today, next)
+        return RemoteViews(mapOf(SizeF(110f, 110f) to small, SizeF(250f, 180f) to medium, SizeF(250f, 260f) to large))
     }
 
-    private fun build(ctx: Context, layout: Int, s: Summary, b: BudgetStat, cats: List<Cat>): RemoteViews {
+    private fun build(ctx: Context, layout: Int, s: Summary, b: BudgetStat, cats: List<Cat>, today: Long, next: NextDue?): RemoteViews {
         val v = RemoteViews(ctx.packageName, layout)
         val pct = if (b.target > 0) (b.spent * 100 / b.target).toInt().coerceIn(0, 100) else 0
-        v.setTextViewText(R.id.widget_available, money(s.daily))
-        v.setTextViewText(R.id.widget_daily, "Semana ${money(s.weekly)} · Mes ${money(s.spendable)}")
+        v.setTextViewText(R.id.widget_available, money(s.spendable))
+        v.setTextViewText(R.id.widget_daily, "Hoy " + money(s.daily) + " · Semana " + money(s.weekly))
+        v.setTextViewText(R.id.widget_info, "Cuentas " + money(s.total) + " · Libre " + money(maxOf(s.free, 0L)))
+        v.setTextViewText(R.id.widget_next, if (next != null) "Próximo pago: ${next.name} ${money(next.amount)} ${dueText(next)}" else "Sin pagos próximos")
         v.setTextViewText(R.id.widget_days, "${s.daysLeft} días")
         v.setProgressBar(R.id.widget_progress, 100, pct, false)
         v.setTextViewText(R.id.widget_budget,
-            if (b.target > 0) "Presupuesto: te quedan ${money(maxOf(b.target - b.spent, 0L))} ($pct% usado)" else "Define tu presupuesto en la app")
+            if (b.target > 0) "Hoy gastaste ${money(today)} · Presupuesto: te quedan ${money(maxOf(b.target - b.spent, 0L))}" else "Hoy gastaste ${money(today)} · Define tu presupuesto")
 
         val rows = intArrayOf(R.id.cat1_row, R.id.cat2_row, R.id.cat3_row)
         val names = intArrayOf(R.id.cat1_name, R.id.cat2_name, R.id.cat3_name)
