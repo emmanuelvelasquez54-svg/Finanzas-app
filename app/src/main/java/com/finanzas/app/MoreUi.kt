@@ -3,6 +3,10 @@ package com.finanzas.app
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -128,5 +132,64 @@ fun ReceivableTab(vm: FinanzasViewModel, receivables: List<Receivable>, accounts
     }
     settle?.let { r ->
         AccountPickDialog("Cobro de ${r.person}: ${money(r.amount)}", accounts, { settle = null }) { id -> vm.settleReceivable(r, id); settle = null }
+    }
+}
+
+private data class AllocRow(val label: String, val pocketName: String?, val goalId: Long?, val hint: String)
+
+/** Tarjeta para que TÚ repartas un ingreso (o tu dinero libre) entre tus categorías y metas. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AllocateSheet(
+    title: String, income: Long, pockets: List<Pocket>, goals: List<Goal>, freq: String,
+    onApply: (List<PlanLine>) -> Unit, onSkip: () -> Unit
+) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val rows = pockets.map { p ->
+        AllocRow(p.name, p.name, null,
+            if (p.monthlyTarget > 0) "Presupuesto mensual ${money(p.monthlyTarget)} · disponible ${money(p.balance)}" else "Disponible ${money(p.balance)}")
+    } + goals.filter { it.saved < it.target }.map { g ->
+        AllocRow("Meta: ${g.name}", null, g.id, "Llevas ${money(g.saved)} de ${money(g.target)}")
+    }
+    var amounts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    fun amt(r: AllocRow): Long = amounts[r.label]?.toLongOrNull() ?: 0L
+    val total = rows.sumOf { amt(it) }
+    val left = income - total
+
+    ModalBottomSheet(
+        onDismissRequest = onSkip, sheetState = sheet, containerColor = Graphite,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text(
+                if (left >= 0) "Sin asignar: ${money(left)}" else "Te pasaste por ${money(-left)}",
+                fontSize = 26.sp, fontWeight = FontWeight.Bold, color = if (left < 0) Red else Blue,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
+            )
+            Text("Escribe cuánto va a cada categoría. Lo que no asignes queda libre y lo puedes repartir después.", color = Silver, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    amounts = distributeIncome(income, freq, pockets).associate { it.label to it.amount.toString() }
+                }) { Text("Usar mi presupuesto como guía") }
+                TextButton(onClick = { amounts = emptyMap() }) { Text("Limpiar") }
+            }
+            rows.forEach { r ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    NumField(r.label, amounts[r.label] ?: "") { v -> amounts = amounts + (r.label to v) }
+                    Text(r.hint, color = Silver, fontSize = 11.sp)
+                }
+            }
+            Button(
+                enabled = total > 0 && left >= 0,
+                onClick = { onApply(rows.filter { amt(it) > 0 }.map { PlanLine(it.label, amt(it), "Reparto manual", it.pocketName, it.goalId) }) },
+                modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Blue)
+            ) { Text("Repartir", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) { Text("Ahora no", color = Silver) }
+        }
     }
 }

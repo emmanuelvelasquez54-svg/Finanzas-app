@@ -85,6 +85,8 @@ fun AmountDialog(title: String, max: Long, initial: Long = 0, onDismiss: () -> U
 fun FinanzasApp(vm: FinanzasViewModel) {
     var tab by remember { mutableIntStateOf(0) }
     var addType by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    var dist by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val accounts by vm.accounts.collectAsState()
     val txs by vm.txs.collectAsState()
     val pockets by vm.pockets.collectAsState()
@@ -92,7 +94,7 @@ fun FinanzasApp(vm: FinanzasViewModel) {
     val goals by vm.goals.collectAsState()
     val recurrings by vm.recurrings.collectAsState()
     val receivables by vm.receivables.collectAsState()
-    val s = remember(accounts, txs, pockets, goals) { summary(accounts, txs, pockets, goals) }
+    val s = remember(accounts, txs, pockets, goals, Payday.freqState) { summary(accounts, txs, pockets, goals, Payday.daysLeft(Payday.freqState)) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -116,7 +118,8 @@ fun FinanzasApp(vm: FinanzasViewModel) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> Dashboard(s, accounts, txs, pockets, debts, recurrings, onGo = { tab = it }) { addType = it }
+                0 -> Dashboard(s, accounts, txs, pockets, debts, recurrings, onGo = { tab = it },
+                    onDistribute = { dist = "Reparte tu dinero libre" to maxOf(s.free, 0L) }) { addType = it }
                 1 -> Movements(txs, accounts, pockets, vm)
                 2 -> PlanScreen(vm, s, txs, pockets, debts, goals, accounts, recurrings, receivables)
                 3 -> AnalysisScreen(s, txs, pockets, debts, goals, accounts, recurrings, receivables)
@@ -129,14 +132,20 @@ fun FinanzasApp(vm: FinanzasViewModel) {
         AddDialog(accounts, pockets, initial, onDismiss = { addType = null }) { type, amount, cat, acc, desc ->
             vm.addTx(type, amount, cat, acc, desc)
             addType = null
+            if (type == "INCOME" && (pockets.isNotEmpty() || goals.isNotEmpty())) dist = "Reparte tu ingreso" to amount
         }
+    }
+    dist?.let { (title, amt) ->
+        AllocateSheet(title, amt, pockets, goals, Payday.freq(ctx),
+            onApply = { lines -> vm.applyPlan(lines); dist = null; Toast.makeText(ctx, "Dinero repartido", Toast.LENGTH_SHORT).show() },
+            onSkip = { dist = null })
     }
 }
 
 @Composable
 private fun Dashboard(
     s: Summary, accounts: List<Account>, txs: List<Tx>, pockets: List<Pocket>,
-    debts: List<Debt>, recurrings: List<Recurring>, onGo: (Int) -> Unit, onQuick: (String) -> Unit
+    debts: List<Debt>, recurrings: List<Recurring>, onGo: (Int) -> Unit, onDistribute: () -> Unit, onQuick: (String) -> Unit
 ) {
     val inc = monthSum(txs, "INCOME")
     val exp = monthSum(txs, "EXPENSE")
@@ -159,7 +168,7 @@ private fun Dashboard(
                     Text("Hoy puedes gastar", color = Color(0xFFBFD0FF), fontSize = 14.sp)
                     Text(money(s.daily), fontSize = 40.sp, fontWeight = FontWeight.Bold)
                     Text("Esta semana: ${money(s.weekly)}  ·  Este mes: ${money(s.spendable)}", color = Color(0xFFBFD0FF), fontSize = 13.sp)
-                    Text("Quedan ${s.daysLeft} días del mes. Se calcula con tu dinero libre y tus bolsillos de gasto.", color = Color(0xFFBFD0FF), fontSize = 12.sp)
+                    Text("Quedan ${s.daysLeft} días " + (if (Payday.freqState == "MONTH") "del mes" else "de este período de pago") + ". Se calcula con tu dinero libre y tus bolsillos de gasto.", color = Color(0xFFBFD0FF), fontSize = 12.sp)
                 }
             }
         }
@@ -203,6 +212,19 @@ private fun Dashboard(
                 }
             }
         }
+        item {
+            val shownPockets = pockets.filter { it.balance != 0L || it.monthlyTarget > 0 }
+            if (shownPockets.isNotEmpty()) Panel {
+                Text("Tus bolsillos: disponible y gastado", fontWeight = FontWeight.SemiBold)
+                shownPockets.forEach { p ->
+                    val spent = txs.filter { it.pocketId == p.id && it.type == "EXPENSE" && isThisMonth(it.dateMillis) }.sumOf { it.amount }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(p.name, fontSize = 13.sp)
+                        Text("Disp. ${money(p.balance)} · Gastado ${money(spent)}", color = if (p.balance < 0) Red else Silver, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         if (tips.isNotEmpty()) {
             item {
                 Panel {
@@ -214,6 +236,7 @@ private fun Dashboard(
         item {
             Panel {
                 Text("Tu dinero", fontWeight = FontWeight.SemiBold)
+                if (s.free > 0) TextButton(onClick = onDistribute) { Text("Repartir mi dinero libre (${money(s.free)})") }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("En tus cuentas"); Text(money(s.total)) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Apartado (obligaciones, ahorro, metas)", fontSize = 13.sp); Text(money(s.reserved), color = Silver) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Libre sin asignar"); Text(money(maxOf(s.free, 0L)), color = Blue) }

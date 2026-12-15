@@ -60,14 +60,14 @@ data class Summary(
     val weekly: Long
 )
 
-fun summary(accounts: List<Account>, txs: List<Tx>, pockets: List<Pocket>, goals: List<Goal>): Summary {
+fun summary(accounts: List<Account>, txs: List<Tx>, pockets: List<Pocket>, goals: List<Goal>, daysLeftOverride: Int? = null): Summary {
     val total = accounts.sumOf { balanceOf(it, txs) }
     val reserved = pockets.sumOf { maxOf(it.balance, 0L) } + goals.sumOf { it.saved }
     val free = total - reserved
     val spendPockets = pockets.filter { it.kind == "SPEND" }.sumOf { maxOf(it.balance, 0L) }
     val spendable = maxOf(free + spendPockets, 0L)
     val now = Calendar.getInstance()
-    val daysLeft = now.getActualMaximum(Calendar.DAY_OF_MONTH) - now.get(Calendar.DAY_OF_MONTH) + 1
+    val daysLeft = (daysLeftOverride ?: (now.getActualMaximum(Calendar.DAY_OF_MONTH) - now.get(Calendar.DAY_OF_MONTH) + 1)).coerceAtLeast(1)
     val daily = spendable / daysLeft
     val weekly = daily * minOf(7, daysLeft)
     return Summary(total, reserved, free, spendable, daysLeft, daily, weekly)
@@ -274,4 +274,23 @@ fun budgetSuggestions(income: Long, lines: List<BudgetLine>, infoTotal: Long, tx
         .entries.sortedByDescending { it.value }.take(2)
         .forEach { out += Hint("Gastas en promedio ${money(it.value)} al mes en «${it.key}» y no tiene presupuesto. Agrégala.", false) }
     return out.sortedByDescending { it.warn }.take(6)
+}
+
+/** Reparte un ingreso entre los bolsillos con presupuesto mensual, según cada cuánto te pagan. */
+fun distributeIncome(income: Long, freq: String, pockets: List<Pocket>): List<PlanLine> {
+    val targets = pockets.filter { it.monthlyTarget > 0 }
+    if (income <= 0 || targets.isEmpty()) return emptyList()
+    fun share(t: Long): Long = when (freq) { "QUINCENAL" -> t / 2; "SEMANAL" -> t * 12 / 52; else -> t }
+    val needs = targets.map { share(it.monthlyTarget) }
+    val sumNeed = needs.sum()
+    if (sumNeed <= 0) return emptyList()
+    val amounts = needs.map { if (income >= sumNeed) it else it * income / sumNeed }.toMutableList()
+    if (income < sumNeed) {
+        val diff = income - amounts.sum()
+        if (diff > 0) amounts[0] = amounts[0] + diff
+    }
+    val periodo = when (freq) { "QUINCENAL" -> "quincena"; "SEMANAL" -> "semana"; else -> "mes" }
+    return targets.mapIndexed { i, p ->
+        PlanLine(p.name, amounts[i], "Su parte de este ingreso según tu presupuesto (${money(p.monthlyTarget)} al mes, por $periodo).", p.name)
+    }.filter { it.amount > 0 }
 }

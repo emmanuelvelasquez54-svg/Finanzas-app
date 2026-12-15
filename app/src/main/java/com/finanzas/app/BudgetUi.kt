@@ -6,7 +6,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,7 +46,25 @@ fun BudgetTab(vm: FinanzasViewModel, txs: List<Tx>, pockets: List<Pocket>, debts
     ) {
         Text("Presupuesto", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Puedes pedirle a la app que lo calcule o armarlo tú mismo. En ambos casos puedes cambiar cada valor y ver sugerencias antes de aplicar.", color = Silver, fontSize = 13.sp)
-        NumField("Ingreso mensual (COP)", incomeText) { incomeText = it; applied = false }
+        val ctx = LocalContext.current
+        var freq by remember { mutableStateOf(Payday.freq(ctx)) }
+        Text("¿Cada cuánto te pagan?", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("MONTH" to "Mensual", "QUINCENAL" to "Quincenal", "SEMANAL" to "Semanal").forEach { (k, n) ->
+                FilterChip(freq == k, { freq = k; Payday.setFreq(ctx, k) }, label = { Text(n) })
+            }
+        }
+        Text(
+            when (freq) {
+                "QUINCENAL" -> "Con pago quincenal, la guía sugiere la mitad de tu presupuesto mensual en cada pago."
+                "SEMANAL" -> "Con pago semanal, la guía sugiere cerca de la cuarta parte de tu presupuesto mensual en cada pago."
+                else -> "Con pago mensual, la guía sugiere tu presupuesto mensual completo."
+            } + " Abajo escribe el total del mes (la suma de todos tus pagos).",
+            color = Silver, fontSize = 12.sp
+        )
+        Text("Cada vez que registres un ingreso, se abre una tarjeta para que TÚ lo repartas entre tus categorías. Tu presupuesto sirve de guía, pero la decisión es tuya.",
+            color = Silver, fontSize = 12.sp)
+        NumField("Ingreso total del mes (COP)", incomeText) { incomeText = it; applied = false }
         val avg = avgMonthlyIncome(txs)
         if (incomeText.isEmpty() && avg > 0) {
             TextButton(onClick = { incomeText = avg.toString() }) { Text("Usar mi ingreso promedio: ${money(avg)}") }

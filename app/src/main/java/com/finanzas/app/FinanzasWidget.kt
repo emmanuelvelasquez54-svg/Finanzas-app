@@ -24,7 +24,7 @@ class FinanzasWidget : AppWidgetProvider() {
                 val dao = AppDb.get(context).dao()
                 val txs = runBlocking { dao.allTxs() }
                 val pockets = runBlocking { dao.allPockets() }
-                val s = runBlocking { summary(dao.allAccounts(), txs, pockets, dao.allGoals()) }
+                val s = runBlocking { summary(dao.allAccounts(), txs, pockets, dao.allGoals(), Payday.daysLeft(Payday.freq(context))) }
                 val b = budgetStat(pockets, txs)
                 val cats = pockets.filter { it.kind == "SPEND" && it.monthlyTarget > 0 }.map { p ->
                     Cat(p.name, txs.filter { it.pocketId == p.id && it.type == "EXPENSE" && isThisMonth(it.dateMillis) }.sumOf { it.amount }, p.monthlyTarget)

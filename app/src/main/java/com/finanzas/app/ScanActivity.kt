@@ -96,7 +96,7 @@ class ScanActivity : ComponentActivity() {
                             finish()
                         }
                     } else if (accounts.isNotEmpty()) {
-                        val s = summary(accounts, txs, pockets, goals)
+                        val s = summary(accounts, txs, pockets, goals, Payday.daysLeft(Payday.freq(applicationContext)))
                         val desc = parsed.merchant + (parsed.dateMillis?.let { " (factura del ${dateLabel(it)})" } ?: "")
                         AddDialog(accounts, pockets, "EXPENSE",
                             initialAmount = parsed.amount, initialCategory = parsed.category, initialDesc = desc,

@@ -28,6 +28,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
+        Payday.load(this)
         crash = CrashLog.read(this)
         locked = Security.hasPin(this)
         setContent {
