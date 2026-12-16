@@ -133,8 +133,9 @@ fun FinanzasApp(vm: FinanzasViewModel) {
     }
 
     addType?.let { initial ->
-        AddDialog(accounts, expenseCats, incomeCats, initial, hint = spendHints(s), onDismiss = { addType = null }) { type, amount, cat, acc, desc ->
+        AddDialog(accounts, expenseCats, incomeCats, initial, hint = spendHints(s, Limits.state, txs), onDismiss = { addType = null }) { type, amount, cat, acc, desc ->
             vm.addTx(type, amount, cat, acc, desc)
+            if (type == "EXPENSE") limitAlert(Limits.state, txs, cat.trim().ifBlank { "Otros" }, amount)?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
             addType = null
             if (type == "INCOME" && pendingFixed.isNotEmpty()) payIncome = amount
         }
@@ -160,17 +161,20 @@ private fun RowScope.HeroStat(label: String, value: String) {
 }
 
 @Composable
-private fun CategoryPanel(title: String, items: List<Pair<String, Long>>, color: Color) {
+private fun CategoryPanel(title: String, items: List<Pair<String, Long>>, color: Color, limits: Map<String, Long> = emptyMap()) {
     Panel {
         Text(title, fontWeight = FontWeight.SemiBold)
         if (items.isEmpty()) Text("Sin movimientos este mes.", color = Silver, fontSize = 12.sp)
         val total = items.sumOf { it.second }.coerceAtLeast(1L)
         items.take(6).forEach { (name, v) ->
+            val lim = limits[name] ?: 0L
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(name, fontSize = 13.sp)
-                Text("${money(v)} · ${v * 100 / total}%", color = Silver, fontSize = 12.sp)
+                Text(if (lim > 0) "${money(v)} de ${money(lim)}" else "${money(v)} · ${v * 100 / total}%", color = Silver, fontSize = 12.sp)
             }
-            LinearProgressIndicator(progress = { (v.toFloat() / total).coerceIn(0f, 1f) }, color = color, modifier = Modifier.fillMaxWidth())
+            val frac = if (lim > 0) v.toFloat() / lim else v.toFloat() / total
+            val col = if (lim > 0 && v >= lim) Red else if (lim > 0 && v * 100 / lim >= 75) Amber else color
+            LinearProgressIndicator(progress = { frac.coerceIn(0f, 1f) }, color = col, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -258,7 +262,7 @@ private fun Dashboard(
             }
         }
         item { CategoryPanel("Ingresos del mes por categoría", incCats, Green) }
-        item { CategoryPanel("Gastos del mes por categoría", expCats, Red) }
+        item { CategoryPanel("Gastos del mes por categoría", expCats, Red, Limits.state) }
         item { Text("Tus cuentas", fontWeight = FontWeight.SemiBold) }
         items(accounts) { a ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

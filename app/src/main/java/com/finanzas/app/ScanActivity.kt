@@ -100,11 +100,12 @@ class ScanActivity : ComponentActivity() {
                         val desc = parsed.merchant + (parsed.dateMillis?.let { " (factura del ${dateLabel(it)})" } ?: "")
                         AddDialog(accounts, expenseCategories(txs, recurrings), incomeCategories(txs), "EXPENSE",
                             initialAmount = parsed.amount, initialCategory = parsed.category, initialDesc = desc,
-                            title = "Confirma la factura", note = note, hint = spendHints(s),
+                            title = "Confirma la factura", note = note, hint = spendHints(s, Limits.get(applicationContext), txs),
                             onDismiss = { attachment?.let { File(it).delete() }; finish() }
                         ) { type, amount, cat, acc, d ->
                             lifecycleScope.launch {
                                 val msg = repo.addTx(type, amount, cat, acc, d, attachment)
+                                limitAlert(Limits.get(applicationContext), txs, cat.trim().ifBlank { "Otros" }, amount)?.let { android.widget.Toast.makeText(applicationContext, it, android.widget.Toast.LENGTH_LONG).show() }
                                 FinanzasWidget.refreshAll(applicationContext)
                                 if (msg != null) android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_LONG).show()
                                 finish()

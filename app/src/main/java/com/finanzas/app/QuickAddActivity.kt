@@ -41,9 +41,10 @@ class QuickAddActivity : ComponentActivity() {
                         onSkip = { finish() })
                 } else if (accounts.isNotEmpty()) {
                     AddDialog(accounts, expenseCategories(txs, recurrings), incomeCategories(txs), startType,
-                        hint = spendHints(s), onDismiss = { finish() }) { type, amount, cat, acc, desc ->
+                        hint = spendHints(s, Limits.get(applicationContext), txs), onDismiss = { finish() }) { type, amount, cat, acc, desc ->
                         lifecycleScope.launch {
                             repo.addTx(type, amount, cat, acc, desc)
+                            if (type == "EXPENSE") limitAlert(Limits.get(applicationContext), txs, cat.trim().ifBlank { "Otros" }, amount)?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show() }
                             FinanzasWidget.refreshAll(applicationContext)
                             if (type == "INCOME" && pending.isNotEmpty()) {
                                 incomeSaved = amount

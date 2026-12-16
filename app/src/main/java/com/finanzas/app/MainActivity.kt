@@ -29,6 +29,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
         Payday.load(this)
+        Limits.load(this)
         crash = CrashLog.read(this)
         locked = Security.hasPin(this)
         setContent {

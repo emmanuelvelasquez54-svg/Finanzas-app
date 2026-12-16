@@ -128,16 +128,17 @@ fun PlanScreen(
     recurrings: List<Recurring>, receivables: List<Receivable>
 ) {
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("Gastos fijos", "Metas", "Deudas", "Por cobrar", "Calendario")
+    val names = listOf("Gastos fijos", "Límites", "Metas", "Deudas", "Por cobrar", "Calendario")
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, top = 12.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             names.forEachIndexed { i, n -> FilterChip(sub == i, { sub = i }, label = { Text(n) }) }
         }
         when (sub) {
             0 -> FixedTab(vm, recurrings, accounts)
-            1 -> GoalsTab(vm, s, goals)
-            2 -> DebtsTab(vm, txs, debts, accounts)
-            3 -> ReceivableTab(vm, receivables, accounts)
+            1 -> LimitsTab(txs, recurrings)
+            2 -> GoalsTab(vm, s, goals)
+            3 -> DebtsTab(vm, txs, debts, accounts)
+            4 -> ReceivableTab(vm, receivables, accounts)
             else -> MonthCalendarTab(txs, debts, recurrings)
         }
     }

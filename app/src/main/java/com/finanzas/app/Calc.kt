@@ -159,14 +159,34 @@ fun categoryTotals(txs: List<Tx>, type: String, offset: Int = 0): List<Pair<Stri
     txs.filter { it.type == type && inMonth(it.dateMillis, offset) }
         .groupBy { it.category }.map { it.key to it.value.sumOf { x -> x.amount } }.sortedByDescending { it.second }
 
-/** Avisos en vivo mientras registras un gasto, según tu dinero disponible. */
-fun spendHints(s: Summary): (String, String, Long) -> List<Hint> = { type, _, amount ->
+
+/** Avisos en vivo mientras registras un gasto: dinero disponible y límite de la categoría (si lo definiste). */
+fun spendHints(s: Summary, limits: Map<String, Long> = emptyMap(), txs: List<Tx> = emptyList()): (String, String, Long) -> List<Hint> = { type, category, amount ->
     val out = mutableListOf<Hint>()
     if (type == "EXPENSE" && amount > 0) {
         if (amount > s.free) out += Hint("Es más que tu dinero disponible (${money(s.free)}).", true)
         else if (amount > s.spendable) out += Hint("Con este gasto no te alcanzaría para tus gastos fijos pendientes (${money(s.pendingFixed)}).", true)
         else if (s.daily > 0 && amount > s.daily) out += Hint("Supera lo que puedes gastar hoy (${money(s.daily)}).", false)
         else out += Hint("Después de este gasto te quedarían ${money(s.free - amount)} disponibles.", false)
+        val cat = category.trim().ifBlank { "Otros" }
+        val limit = limits[cat] ?: 0L
+        if (limit > 0) {
+            val spent = txs.filter { it.type == "EXPENSE" && it.category == cat && isThisMonth(it.dateMillis) }.sumOf { it.amount }
+            val left = limit - spent - amount
+            out += if (left < 0) Hint("Superas el límite de $cat por ${money(-left)}.", true)
+            else Hint("Te quedarán ${money(left)} del límite de $cat este mes.", false)
+        }
     }
     out
+}
+
+/** Mensaje si este gasto hace cruzar el 75%, 90% o 100% del límite de su categoría. */
+fun limitAlert(limits: Map<String, Long>, txs: List<Tx>, category: String, amount: Long): String? {
+    val limit = limits[category] ?: return null
+    if (limit <= 0) return null
+    val spent = txs.filter { it.type == "EXPENSE" && it.category == category && isThisMonth(it.dateMillis) }.sumOf { it.amount }
+    val before = spent * 100 / limit
+    val after = (spent + amount) * 100 / limit
+    val th = listOf(100, 90, 75).firstOrNull { before < it && after >= it } ?: return null
+    return if (th >= 100) "Llegaste al límite de $category (${money(limit)})." else "Llevas el $th% del límite de $category."
 }
