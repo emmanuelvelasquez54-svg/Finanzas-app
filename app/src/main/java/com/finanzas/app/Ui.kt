@@ -38,7 +38,7 @@ private data class Tab(val label: String, val icon: ImageVector)
 private val tabs = listOf(
     Tab("Inicio", Icons.Filled.Home),
     Tab("Movimientos", Icons.Filled.Menu),
-    Tab("Mi plan", Icons.Filled.Star),
+    Tab("Mi dinero", Icons.Filled.Star),
     Tab("Análisis", Icons.Filled.Info),
     Tab("Perfil", Icons.Filled.Person)
 )
@@ -85,16 +85,21 @@ fun AmountDialog(title: String, max: Long, initial: Long = 0, onDismiss: () -> U
 fun FinanzasApp(vm: FinanzasViewModel) {
     var tab by remember { mutableIntStateOf(0) }
     var addType by remember { mutableStateOf<String?>(null) }
+    var payIncome by remember { mutableStateOf<Long?>(null) }
     val ctx = LocalContext.current
-    var dist by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val accounts by vm.accounts.collectAsState()
     val txs by vm.txs.collectAsState()
-    val pockets by vm.pockets.collectAsState()
     val debts by vm.debts.collectAsState()
     val goals by vm.goals.collectAsState()
     val recurrings by vm.recurrings.collectAsState()
     val receivables by vm.receivables.collectAsState()
-    val s = remember(accounts, txs, pockets, goals, Payday.freqState) { summary(accounts, txs, pockets, goals, Payday.daysLeft(Payday.freqState)) }
+    val s = remember(accounts, txs, goals, recurrings, Payday.freqState) {
+        summary(accounts, txs, goals, recurrings, Payday.daysLeft(Payday.freqState))
+    }
+    val expenseCats = remember(txs, recurrings) { expenseCategories(txs, recurrings) }
+    val incomeCats = remember(txs) { incomeCategories(txs) }
+    val pendingFixed = recurrings.filter { it.type == "EXPENSE" && !isPaid(it) }.sortedBy { it.dayOfMonth }
+    LaunchedEffect(pendingFixed.isEmpty()) { if (pendingFixed.isEmpty()) payIncome = null }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -118,27 +123,31 @@ fun FinanzasApp(vm: FinanzasViewModel) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> Dashboard(s, accounts, txs, pockets, debts, recurrings, onGo = { tab = it },
-                    onDistribute = { dist = "Reparte tu dinero libre" to maxOf(s.free, 0L) }) { addType = it }
-                1 -> Movements(txs, accounts, pockets, vm)
-                2 -> PlanScreen(vm, s, txs, pockets, debts, goals, accounts, recurrings, receivables)
-                3 -> AnalysisScreen(s, txs, pockets, debts, goals, accounts, recurrings, receivables)
+                0 -> Dashboard(s, accounts, txs, debts, recurrings, vm, onGo = { tab = it }) { addType = it }
+                1 -> Movements(txs, accounts, expenseCats, incomeCats, vm)
+                2 -> PlanScreen(vm, s, txs, debts, goals, accounts, recurrings, receivables)
+                3 -> AnalysisScreen(s, txs, debts, goals, accounts, recurrings, receivables)
                 else -> ProfileScreen(vm, accounts, txs)
             }
         }
     }
 
     addType?.let { initial ->
-        AddDialog(accounts, pockets, initial, onDismiss = { addType = null }) { type, amount, cat, acc, desc ->
+        AddDialog(accounts, expenseCats, incomeCats, initial, hint = spendHints(s), onDismiss = { addType = null }) { type, amount, cat, acc, desc ->
             vm.addTx(type, amount, cat, acc, desc)
             addType = null
-            if (type == "INCOME" && (pockets.isNotEmpty() || goals.isNotEmpty())) dist = "Reparte tu ingreso" to amount
+            if (type == "INCOME" && pendingFixed.isNotEmpty()) payIncome = amount
         }
     }
-    dist?.let { (title, amt) ->
-        AllocateSheet(title, amt, pockets, goals, Payday.freq(ctx),
-            onApply = { lines -> vm.applyPlan(lines); dist = null; Toast.makeText(ctx, "Dinero repartido", Toast.LENGTH_SHORT).show() },
-            onSkip = { dist = null })
+    payIncome?.let { amt ->
+        if (pendingFixed.isNotEmpty()) {
+            PayFixedSheet(amt, pendingFixed, s.free,
+                onPay = { items ->
+                    vm.payFixed(items); payIncome = null
+                    Toast.makeText(ctx, "Gastos fijos pagados", Toast.LENGTH_SHORT).show()
+                },
+                onSkip = { payIncome = null })
+        }
     }
 }
 
@@ -151,46 +160,59 @@ private fun RowScope.HeroStat(label: String, value: String) {
 }
 
 @Composable
+private fun CategoryPanel(title: String, items: List<Pair<String, Long>>, color: Color) {
+    Panel {
+        Text(title, fontWeight = FontWeight.SemiBold)
+        if (items.isEmpty()) Text("Sin movimientos este mes.", color = Silver, fontSize = 12.sp)
+        val total = items.sumOf { it.second }.coerceAtLeast(1L)
+        items.take(6).forEach { (name, v) ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(name, fontSize = 13.sp)
+                Text("${money(v)} · ${v * 100 / total}%", color = Silver, fontSize = 12.sp)
+            }
+            LinearProgressIndicator(progress = { (v.toFloat() / total).coerceIn(0f, 1f) }, color = color, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
 private fun Dashboard(
-    s: Summary, accounts: List<Account>, txs: List<Tx>, pockets: List<Pocket>,
-    debts: List<Debt>, recurrings: List<Recurring>, onGo: (Int) -> Unit, onDistribute: () -> Unit, onQuick: (String) -> Unit
+    s: Summary, accounts: List<Account>, txs: List<Tx>, debts: List<Debt>, recurrings: List<Recurring>,
+    vm: FinanzasViewModel, onGo: (Int) -> Unit, onQuick: (String) -> Unit
 ) {
     val inc = monthSum(txs, "INCOME")
     val exp = monthSum(txs, "EXPENSE")
     val spentToday = txs.filter { it.type == "EXPENSE" && isToday(it.dateMillis) }.sumOf { it.amount }
-    val bstat = budgetStat(pockets, txs)
+    val fs = fixedStat(recurrings)
     val next = nextDue(debts, recurrings)
-    val tips = mutableListOf<String>()
-    if (txs.none { it.type == "INCOME" }) tips += "Empieza registrando tu primer ingreso con el botón «+ Ingreso»."
-    val pend = pendingRecurrings(recurrings).size
-    if (pend > 0) tips += "Tienes $pend pago(s) recurrente(s) por registrar: Mi plan → Recurrentes."
-    if (s.free > 0 && pockets.any { it.monthlyTarget > 0 && it.balance < it.monthlyTarget })
-        tips += "Tienes ${money(s.free)} sin asignar. Repártelos en Mi plan → Plan."
-    debts.filter { it.remaining > 0 && daysUntil(it.dueDay) <= 5 }.forEach {
-        val n = daysUntil(it.dueDay)
-        tips += "${it.name} vence " + (if (n == 0) "hoy." else "en $n días.")
-    }
+    val incCats = categoryTotals(txs, "INCOME")
+    val expCats = categoryTotals(txs, "EXPENSE")
+    val pendingFixed = recurrings.filter { it.type == "EXPENSE" && !isPaid(it) }.sortedBy { it.dayOfMonth }
+    val light = Color(0xFFBFD0FF)
 
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14337F)), modifier = Modifier.fillMaxWidth(),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Dinero disponible para gastar", color = Color(0xFFBFD0FF), fontSize = 14.sp)
-                    Text(money(s.spendable), fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Text("Hoy puedes gastar ${money(s.daily)}  ·  Esta semana ${money(s.weekly)}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Quedan ${s.daysLeft} días " + (if (Payday.freqState == "MONTH") "del mes" else "de este período de pago") + ". Se calcula con tu dinero libre y tus bolsillos de gasto.", color = Color(0xFFBFD0FF), fontSize = 12.sp)
+                    Text("Dinero disponible", color = light, fontSize = 14.sp)
+                    Text(money(s.free), fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                    if (s.pendingFixed > 0)
+                        Text("Gastos fijos pendientes ${money(s.pendingFixed)} · Te quedarían ${money(s.free - s.pendingFixed)}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    else Text("No tienes gastos fijos pendientes este mes.", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Puedes gastar hoy ${money(s.daily)} · Esta semana ${money(s.weekly)}", color = light, fontSize = 13.sp)
+                    Text("Quedan ${s.daysLeft} días " + (if (Payday.freqState == "MONTH") "del mes" else "hasta tu próximo pago") + ". El límite diario es lo disponible menos los fijos pendientes.", color = light, fontSize = 11.sp)
                     Spacer(Modifier.height(6.dp))
                     HorizontalDivider(color = Color(0x33FFFFFF))
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HeroStat("En cuentas", money(s.total))
-                        HeroStat("Apartado", money(s.reserved))
-                        HeroStat("Libre", money(maxOf(s.free, 0L)))
+                        HeroStat("En metas", money(s.reserved))
+                        HeroStat("Ingresos del mes", money(inc))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HeroStat("Gastado hoy", money(spentToday))
                         HeroStat("Gastado en el mes", money(exp))
-                        HeroStat("Presupuesto", if (bstat.target > 0) money(maxOf(bstat.target - bstat.spent, 0L)) + " restante" else "Sin definir")
+                        HeroStat("Fijos pagados", "${fs.paidCount} de ${fs.count}")
                     }
                     next?.let { n ->
                         Text("Próximo pago: ${n.name} · ${money(n.amount)} " + dueText(n), color = Amber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -211,70 +233,32 @@ private fun Dashboard(
             }
         }
         if (txs.isEmpty()) item {
-            val ctx2 = androidx.compose.ui.platform.LocalContext.current
             Panel {
                 Text("Empieza en 3 pasos", fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = { onGo(2) }) { Text("1. Crear mi presupuesto automático") }
-                TextButton(onClick = { onQuick("INCOME") }) { Text("2. Registrar mi primer ingreso") }
-                TextButton(onClick = { ctx2.startActivity(android.content.Intent(ctx2, ScanActivity::class.java)) }) { Text("3. Escanear una factura") }
-            }
-        }
-        item {
-            val b = budgetStat(pockets, txs)
-            Panel {
-                Text("Presupuesto del mes", fontWeight = FontWeight.SemiBold)
-                if (b.target > 0) {
-                    val pct = (b.spent * 100 / b.target).toInt()
-                    val col = when { pct >= 90 -> Red; pct >= 75 -> Amber; else -> Blue }
-                    LinearProgressIndicator(progress = { (b.spent.toFloat() / b.target).coerceIn(0f, 1f) }, color = col, modifier = Modifier.fillMaxWidth())
-                    Text("Gastado ${money(b.spent)} de ${money(b.target)} ($pct%). Te quedan ${money(maxOf(b.target - b.spent, 0L))}.", fontSize = 13.sp)
-                    pockets.filter { it.kind == "SPEND" && it.monthlyTarget > 0 }.map { p ->
-                        p to txs.filter { it.pocketId == p.id && it.type == "EXPENSE" && isThisMonth(it.dateMillis) }.sumOf { it.amount }
-                    }.filter { it.second * 100 / it.first.monthlyTarget >= 75 }.take(3).forEach { (p, sp) ->
-                        Text("• ${p.name}: ${sp * 100 / p.monthlyTarget}% usado", color = Amber, fontSize = 12.sp)
-                    }
-                } else {
-                    Text("Aún no defines presupuesto. Ve a Mi plan → Presupuesto y deja que la app lo calcule por ti.", color = Silver, fontSize = 13.sp)
-                }
-            }
-        }
-        item {
-            val shownPockets = pockets.filter { it.balance != 0L || it.monthlyTarget > 0 }
-            if (shownPockets.isNotEmpty()) Panel {
-                Text("Tus bolsillos: disponible y gastado", fontWeight = FontWeight.SemiBold)
-                shownPockets.forEach { p ->
-                    val spent = txs.filter { it.pocketId == p.id && it.type == "EXPENSE" && isThisMonth(it.dateMillis) }.sumOf { it.amount }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(p.name, fontSize = 13.sp)
-                        Text("Disp. ${money(p.balance)} · Gastado ${money(spent)}", color = if (p.balance < 0) Red else Silver, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-        if (tips.isNotEmpty()) {
-            item {
-                Panel {
-                    Text("Qué hacer ahora", fontWeight = FontWeight.SemiBold)
-                    tips.take(3).forEach { Text("• $it", color = Silver, fontSize = 13.sp) }
-                }
+                TextButton(onClick = { onGo(4) }) { Text("1. Revisa tus cuentas y su saldo (Perfil)") }
+                TextButton(onClick = { onGo(2) }) { Text("2. Agrega tus gastos fijos") }
+                TextButton(onClick = { onQuick("INCOME") }) { Text("3. Registra tu primer ingreso") }
             }
         }
         item {
             Panel {
-                Text("Tu dinero", fontWeight = FontWeight.SemiBold)
-                if (s.free > 0) TextButton(onClick = onDistribute) { Text("Repartir mi dinero libre (${money(s.free)})") }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("En tus cuentas"); Text(money(s.total)) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Apartado (obligaciones, ahorro, metas)", fontSize = 13.sp); Text(money(s.reserved), color = Silver) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Libre sin asignar"); Text(money(maxOf(s.free, 0L)), color = Blue) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Patrimonio neto (cuentas − deudas)", fontSize = 13.sp); Text(money(s.total - debts.sumOf { it.remaining }), color = Silver) }
+                Text("Gastos fijos pendientes", fontWeight = FontWeight.SemiBold)
+                if (pendingFixed.isEmpty()) Text(if (fs.count == 0) "Aún no tienes gastos fijos." else "¡Todo pagado este mes!", color = Silver, fontSize = 13.sp)
+                pendingFixed.take(5).forEach { r ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name, fontSize = 14.sp)
+                            Text("Vence el día ${r.dayOfMonth}", color = Silver, fontSize = 11.sp)
+                        }
+                        Text(money(r.amount), color = Silver, fontSize = 13.sp)
+                        TextButton(onClick = { vm.payFixed(listOf(r)) }) { Text("Pagar") }
+                    }
+                }
+                TextButton(onClick = { onGo(2) }) { Text(if (fs.count == 0) "Agregar gastos fijos" else "Administrar gastos fijos") }
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f)) { Panel { Text("Ingresos del mes", color = Silver, fontSize = 12.sp); Text(money(inc), color = Green, fontWeight = FontWeight.SemiBold) } }
-                Box(Modifier.weight(1f)) { Panel { Text("Gastos del mes", color = Silver, fontSize = 12.sp); Text(money(exp), color = Red, fontWeight = FontWeight.SemiBold) } }
-            }
-        }
+        item { CategoryPanel("Ingresos del mes por categoría", incCats, Green) }
+        item { CategoryPanel("Gastos del mes por categoría", expCats, Red) }
         item { Text("Tus cuentas", fontWeight = FontWeight.SemiBold) }
         items(accounts) { a ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -284,6 +268,7 @@ private fun Dashboard(
         item { Text("Últimos movimientos", fontWeight = FontWeight.SemiBold) }
         if (txs.isEmpty()) item { Text("Aún no hay movimientos. Usa los botones de arriba para registrar el primero.", color = Silver) }
         items(txs.take(5)) { TxRow(it) }
+        item { Spacer(Modifier.height(72.dp)) }
     }
 }
 
@@ -302,7 +287,7 @@ private fun TxRow(t: Tx) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Movements(txs: List<Tx>, accounts: List<Account>, pockets: List<Pocket>, vm: FinanzasViewModel) {
+private fun Movements(txs: List<Tx>, accounts: List<Account>, expenseCats: List<String>, incomeCats: List<String>, vm: FinanzasViewModel) {
     var selected by remember { mutableStateOf<Tx?>(null) }
     var editing by remember { mutableStateOf<Tx?>(null) }
     var toDelete by remember { mutableStateOf<Tx?>(null) }
@@ -377,7 +362,7 @@ private fun Movements(txs: List<Tx>, accounts: List<Account>, pockets: List<Pock
         }
     }
     editing?.let { t ->
-        AddDialog(accounts, pockets, t.type, initialAmount = t.amount, initialCategory = t.category, initialDesc = t.description,
+        AddDialog(accounts, expenseCats, incomeCats, t.type, initialAmount = t.amount, initialCategory = t.category, initialDesc = t.description,
             initialAccount = t.accountId, title = "Editar movimiento", onDismiss = { editing = null }) { type, amount, cat, acc, desc ->
             vm.editTx(t, type, amount, cat, acc, desc); editing = null
         }
@@ -398,7 +383,7 @@ private fun Movements(txs: List<Tx>, accounts: List<Account>, pockets: List<Pock
         AlertDialog(
             onDismissRequest = { toDelete = null },
             title = { Text("¿Eliminar movimiento?") },
-            text = { Text("${t.category}: ${money(t.amount)}. Se actualizarán saldos, bolsillos y deudas relacionados.") },
+            text = { Text("${t.category}: ${money(t.amount)}. Se actualizarán tu dinero disponible y las deudas relacionadas.") },
             confirmButton = { TextButton(onClick = { lastDeleted?.let { vm.purgeFile(it) }; vm.deleteTx(t); lastDeleted = t; toDelete = null }) { Text("Eliminar") } },
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancelar") } }
         )
@@ -493,6 +478,19 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
         }
 
         item { HorizontalDivider() }
+        item { Text("Ajustes", fontWeight = FontWeight.SemiBold) }
+        item { Text("¿Cada cuánto te pagan?", color = Silver, fontSize = 12.sp) }
+        item {
+            var freq by remember { mutableStateOf(Payday.freq(ctx)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("MONTH" to "Mensual", "QUINCENAL" to "Quincenal", "SEMANAL" to "Semanal").forEach { (k, n) ->
+                    FilterChip(freq == k, { freq = k; Payday.setFreq(ctx, k) }, label = { Text(n) })
+                }
+            }
+        }
+        item { Text("Se usa para calcular cuánto puedes gastar por día hasta tu próximo pago.", color = Silver, fontSize = 12.sp) }
+
+        item { HorizontalDivider() }
         item { Text("Seguridad", fontWeight = FontWeight.SemiBold) }
         if (hasPin) {
             item { Text("Bloqueo con PIN activo (con huella si tu teléfono la tiene).", color = Silver, fontSize = 12.sp) }
@@ -539,7 +537,7 @@ private fun ProfileScreen(vm: FinanzasViewModel, accounts: List<Account>, txs: L
 
         item { HorizontalDivider() }
         item { Text("Respaldo y exportación", fontWeight = FontWeight.SemiBold) }
-        item { Text("El respaldo (.json) guarda cuentas, movimientos, bolsillos, deudas y metas. Guárdalo en un lugar seguro: no está cifrado.", color = Silver, fontSize = 12.sp) }
+        item { Text("El respaldo (.json) guarda cuentas, movimientos, gastos fijos, deudas y metas. Guárdalo en un lugar seguro: no está cifrado.", color = Silver, fontSize = 12.sp) }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { exportJson.launch("finanzas-respaldo.json") }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Crear respaldo") }

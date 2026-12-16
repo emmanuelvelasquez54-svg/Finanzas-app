@@ -21,34 +21,34 @@ class QuickAddActivity : ComponentActivity() {
         setContent {
             FinanzasTheme {
                 val accounts by repo.dao.accounts().collectAsState(initial = emptyList())
-                val pockets by repo.dao.pockets().collectAsState(initial = emptyList())
                 val txs by repo.dao.txs().collectAsState(initial = emptyList())
                 val goals by repo.dao.goals().collectAsState(initial = emptyList())
-                var distIncome by remember { mutableStateOf<Long?>(null) }
-                val pending = distIncome
-                if (pending != null) {
-                    AllocateSheet("Reparte tu ingreso", pending, pockets, goals, Payday.freq(applicationContext),
-                        onApply = { lines ->
+                val recurrings by repo.dao.recurrings().collectAsState(initial = emptyList())
+                var incomeSaved by remember { mutableStateOf<Long?>(null) }
+                val s = summary(accounts, txs, goals, recurrings, Payday.daysLeft(Payday.freq(applicationContext)))
+                val pending = recurrings.filter { it.type == "EXPENSE" && !isPaid(it) }.sortedBy { it.dayOfMonth }
+                val saved = incomeSaved
+                if (saved != null) {
+                    PayFixedSheet(saved, pending, s.free,
+                        onPay = { items ->
                             lifecycleScope.launch {
-                                repo.applyPlan(lines)
+                                repo.payFixed(items)
                                 FinanzasWidget.refreshAll(applicationContext)
-                                Toast.makeText(applicationContext, "Dinero repartido", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(applicationContext, "Gastos fijos pagados", Toast.LENGTH_SHORT).show()
                                 finish()
                             }
                         },
                         onSkip = { finish() })
                 } else if (accounts.isNotEmpty()) {
-                    val s = summary(accounts, txs, pockets, goals, Payday.daysLeft(Payday.freq(applicationContext)))
-                    AddDialog(accounts, pockets, startType, hint = spendHints(s, pockets, txs), onDismiss = { finish() }) { type, amount, cat, acc, desc ->
+                    AddDialog(accounts, expenseCategories(txs, recurrings), incomeCategories(txs), startType,
+                        hint = spendHints(s), onDismiss = { finish() }) { type, amount, cat, acc, desc ->
                         lifecycleScope.launch {
-                            val msg = repo.addTx(type, amount, cat, acc, desc)
-                            if (msg != null) Toast.makeText(applicationContext, msg, Toast.LENGTH_LONG).show()
+                            repo.addTx(type, amount, cat, acc, desc)
                             FinanzasWidget.refreshAll(applicationContext)
-                            if (type == "INCOME" && (pockets.isNotEmpty() || goals.isNotEmpty())) {
-                                distIncome = amount
+                            if (type == "INCOME" && pending.isNotEmpty()) {
+                                incomeSaved = amount
                                 return@launch
                             }
-                            Reminders.budgetAlerts(applicationContext)
                             finish()
                         }
                     }

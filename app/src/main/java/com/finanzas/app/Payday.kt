@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.Calendar
 
-/** Cada cuánto te pagan (MONTH, QUINCENAL, SEMANAL) y si cada ingreso se distribuye solo según el presupuesto. */
+/** Cada cuánto te pagan (MONTH, QUINCENAL, SEMANAL) y se usa para calcular el límite diario hasta el próximo pago. */
 object Payday {
     private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 

@@ -13,152 +13,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@Composable
-fun PlanScreen(
-    vm: FinanzasViewModel, s: Summary, txs: List<Tx>,
-    pockets: List<Pocket>, debts: List<Debt>, goals: List<Goal>, accounts: List<Account>,
-    recurrings: List<Recurring>, receivables: List<Receivable>
-) {
-    var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("Presupuesto", "Plan", "Bolsillos", "Metas", "Deudas", "Recurrentes", "Por cobrar", "Calendario")
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, top = 12.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            names.forEachIndexed { i, n -> FilterChip(sub == i, { sub = i }, label = { Text(n) }) }
-        }
-        when (sub) {
-            0 -> BudgetTab(vm, txs, pockets, debts, recurrings)
-            1 -> PlanTab(vm, s, debts, pockets, goals)
-            2 -> PocketsTab(vm, s, txs, pockets)
-            3 -> GoalsTab(vm, s, goals)
-            4 -> DebtsTab(vm, txs, debts, accounts)
-            5 -> RecurringTab(vm, recurrings, accounts)
-            6 -> ReceivableTab(vm, receivables, accounts)
-            else -> MonthCalendarTab(txs, debts, recurrings)
-        }
-    }
-}
 
-@Composable
-private fun PlanTab(vm: FinanzasViewModel, s: Summary, debts: List<Debt>, pockets: List<Pocket>, goals: List<Goal>) {
-    var incomeText by remember { mutableStateOf("") }
-    var plan by remember { mutableStateOf<List<PlanLine>>(emptyList()) }
-    var amounts by remember { mutableStateOf<List<String>>(emptyList()) }
-    var calculated by remember { mutableStateOf(false) }
-    var err by remember { mutableStateOf<String?>(null) }
-    val free = maxOf(s.free, 0L)
-    fun amountAt(i: Int): Long = amounts.getOrNull(i)?.toLongOrNull() ?: 0L
-    val total = plan.indices.sumOf { amountAt(it) }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("Mi plan financiero", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("Dinero libre por asignar: ${money(free)}. El plan solo reparte dinero que no está ya comprometido.", color = Silver, fontSize = 13.sp)
-        NumField("¿Cuánto quieres distribuir? (COP)", incomeText) { incomeText = it }
-        Button(enabled = (incomeText.toLongOrNull() ?: 0L) > 0, onClick = {
-            try {
-                val built = buildPlan(incomeText.toLong(), s, debts, pockets, goals)
-                plan = built; amounts = built.map { it.amount.toString() }; calculated = true; err = null
-            } catch (e: Exception) { err = "No se pudo calcular: ${e.message ?: e.javaClass.simpleName}" }
-        }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Calcular propuesta") }
 
-        if (calculated && plan.isEmpty()) {
-            Text("No hay nada que asignar: faltan bolsillos con presupuesto mensual, deudas o metas, o no hay dinero libre.", color = Silver)
-        }
-        plan.forEachIndexed { i, line ->
-            Panel {
-                Text(line.label, fontWeight = FontWeight.SemiBold)
-                NumField("Valor (COP)", amounts.getOrNull(i) ?: "") { v -> amounts = amounts.mapIndexed { j, old -> if (j == i) v else old } }
-                Text(line.why, color = Silver, fontSize = 12.sp)
-            }
-        }
-        if (plan.isNotEmpty()) {
-            Text("Total propuesto: ${money(total)}", fontWeight = FontWeight.SemiBold)
-            err?.let { Text(it, color = Red) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    if (total > free) err = "El total supera tu dinero libre (${money(free)})."
-                    else {
-                        vm.applyPlan(plan.mapIndexed { i, l -> l.copy(amount = amountAt(i)) })
-                        plan = emptyList(); amounts = emptyList(); calculated = false; incomeText = ""; err = null
-                    }
-                }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Aceptar plan") }
-                OutlinedButton(onClick = { plan = emptyList(); amounts = emptyList(); calculated = false; err = null }) { Text("Rechazar") }
-            }
-        } else err?.let { Text(it, color = Red) }
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-private fun kindLabel(k: String) = when (k) { "OBLIG" -> "Obligaciones"; "SAVE" -> "Ahorro"; else -> "Gasto" }
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PocketsTab(vm: FinanzasViewModel, s: Summary, txs: List<Tx>, pockets: List<Pocket>) {
-    var assign by remember { mutableStateOf<Pocket?>(null) }
-    var release by remember { mutableStateOf<Pocket?>(null) }
-    var del by remember { mutableStateOf<Pocket?>(null) }
-    var editBudget by remember { mutableStateOf<Pocket?>(null) }
-    var name by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf("SPEND") }
-    var target by remember { mutableStateOf("") }
-    val free = maxOf(s.free, 0L)
-
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Bolsillos y presupuestos", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
-        item { Text("Libre por asignar: ${money(free)}", color = Silver) }
-        items(pockets, key = { it.id }) { p ->
-            val spent = txs.filter { it.pocketId == p.id && it.type == "EXPENSE" && isThisMonth(it.dateMillis) }.sumOf { it.amount }
-            Panel {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(p.name, fontWeight = FontWeight.SemiBold)
-                    Text(kindLabel(p.kind), color = Silver, fontSize = 12.sp)
-                }
-                Text(if (p.balance < 0) "Excedido: ${money(p.balance)}" else "Disponible: ${money(p.balance)}",
-                    color = if (p.balance < 0) Red else androidx.compose.ui.graphics.Color.White)
-                if (p.kind == "SPEND" && p.monthlyTarget > 0) {
-                    val pct = (spent * 100 / p.monthlyTarget).toInt()
-                    val col = when { pct >= 90 -> Red; pct >= 75 -> Amber; else -> Blue }
-                    LinearProgressIndicator(progress = { (spent.toFloat() / p.monthlyTarget).coerceIn(0f, 1f) }, color = col, modifier = Modifier.fillMaxWidth())
-                    val alert = when { pct >= 100 -> " · presupuesto agotado"; pct >= 90 -> " · cerca del límite"; pct >= 75 -> " · 75% usado"; pct >= 50 -> " · mitad usada"; else -> "" }
-                    Text("Gastado ${money(spent)} de ${money(p.monthlyTarget)} ($pct%)$alert", color = Silver, fontSize = 12.sp)
-                } else if (p.monthlyTarget > 0) {
-                    Text("Meta mensual: ${money(p.monthlyTarget)}", color = Silver, fontSize = 12.sp)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { assign = p }) { Text("Asignar") }
-                    TextButton(onClick = { editBudget = p }) { Text("Presupuesto") }
-                    TextButton(onClick = { release = p }, enabled = p.balance > 0) { Text("Liberar") }
-                    TextButton(onClick = { del = p }) { Text("Eliminar", color = Silver) }
-                }
-            }
-        }
-        item { Text("Nuevo bolsillo", fontWeight = FontWeight.SemiBold) }
-        item { TextF("Nombre", name) { name = it } }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(kind == "SPEND", { kind = "SPEND" }, label = { Text("Gasto") })
-                FilterChip(kind == "SAVE", { kind = "SAVE" }, label = { Text("Ahorro") })
-                FilterChip(kind == "OBLIG", { kind = "OBLIG" }, label = { Text("Obligaciones") })
-            }
-        }
-        item { NumField("Presupuesto mensual (COP, opcional)", target) { target = it } }
-        item {
-            Button(enabled = name.isNotBlank(), onClick = { vm.addPocket(name, kind, target.toLongOrNull() ?: 0L); name = ""; target = "" },
-                colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Crear bolsillo") }
-        }
-    }
-    assign?.let { p -> AmountDialog("Asignar a ${p.name}", free, onDismiss = { assign = null }) { vm.adjustPocket(p.id, it); assign = null } }
-    release?.let { p -> AmountDialog("Liberar de ${p.name}", maxOf(p.balance, 0L), onDismiss = { release = null }) { vm.adjustPocket(p.id, -it); release = null } }
-    editBudget?.let { p -> AmountDialog("Presupuesto mensual de ${p.name}", 100_000_000L, p.monthlyTarget, onDismiss = { editBudget = null }) { vm.setPocketTarget(p.id, it); editBudget = null } }
-    del?.let { p ->
-        AlertDialog(onDismissRequest = { del = null }, title = { Text("¿Eliminar ${p.name}?") },
-            text = { Text("Su dinero reservado volverá a quedar libre. Los movimientos pasados se conservan.") },
-            confirmButton = { TextButton(onClick = { vm.deletePocket(p); del = null }) { Text("Eliminar") } },
-            dismissButton = { TextButton(onClick = { del = null }) { Text("Cancelar") } })
-    }
-}
 
 @Composable
 private fun GoalsTab(vm: FinanzasViewModel, s: Summary, goals: List<Goal>) {
@@ -262,20 +119,26 @@ private fun DebtsTab(vm: FinanzasViewModel, txs: List<Tx>, debts: List<Debt>, ac
     }
 }
 
+
+/** "Mi dinero": gastos fijos, metas, deudas, por cobrar y calendario. */
 @Composable
-private fun CalendarTab(debts: List<Debt>) {
-    val upcoming = debts.filter { it.remaining > 0 }.sortedBy { daysUntil(it.dueDay) }
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Próximos vencimientos", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
-        if (upcoming.isEmpty()) item { Text("No tienes obligaciones pendientes.", color = Silver) }
-        items(upcoming, key = { it.id }) { d ->
-            val n = daysUntil(d.dueDay)
-            Panel {
-                Text(d.name, fontWeight = FontWeight.SemiBold)
-                Text(if (n == 0) "Vence hoy" else "Vence en $n días (día ${d.dueDay})",
-                    color = if (n <= 5) Amber else Silver)
-                Text("Cuota: ${money(minOf(d.installment, d.remaining))}", color = Silver, fontSize = 12.sp)
-            }
+fun PlanScreen(
+    vm: FinanzasViewModel, s: Summary, txs: List<Tx>,
+    debts: List<Debt>, goals: List<Goal>, accounts: List<Account>,
+    recurrings: List<Recurring>, receivables: List<Receivable>
+) {
+    var sub by remember { mutableIntStateOf(0) }
+    val names = listOf("Gastos fijos", "Metas", "Deudas", "Por cobrar", "Calendario")
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, top = 12.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            names.forEachIndexed { i, n -> FilterChip(sub == i, { sub = i }, label = { Text(n) }) }
+        }
+        when (sub) {
+            0 -> FixedTab(vm, recurrings, accounts)
+            1 -> GoalsTab(vm, s, goals)
+            2 -> DebtsTab(vm, txs, debts, accounts)
+            3 -> ReceivableTab(vm, receivables, accounts)
+            else -> MonthCalendarTab(txs, debts, recurrings)
         }
     }
 }

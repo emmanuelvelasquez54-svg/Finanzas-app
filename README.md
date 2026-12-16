@@ -1,4 +1,4 @@
-# Finanzas (Android) v0.6
+# Finanzas (Android) v1.0
 
 Kotlin + Jetpack Compose + Room. COP por defecto, tema negro y azul. Funciona 100% offline, sin cuenta.
 
@@ -13,12 +13,6 @@ Kotlin + Jetpack Compose + Room. COP por defecto, tema negro y azul. Funciona 10
 ## Probar el widget
 Mantén pulsada la pantalla de inicio → Widgets → Finanzas. Sus botones "− Gasto" y "+ Ingreso" abren un formulario rápido que actualiza saldo, bolsillos y límites.
 
-## Qué incluye
-Dashboard, "¿cuánto puedo gastar?" (hoy/semana), ingresos y gastos, cuentas, transferencias, Mi plan (propuesta editable), bolsillos con presupuesto y alertas (50/75/90/100%), metas, deudas con pagos, calendario de vencimientos, estadísticas, cierre mensual, salud financiera, gastos hormiga, proyecciones (7/15/30/90 días), simulador de compras, registro en tarjetas con teclado numérico, edición y duplicado de movimientos, avisos de presupuesto (50/75/90/100%), widget adaptable (compacto, mediano y grande), presupuesto automático, escaneo de facturas con lectura automática (OCR), avisos en vivo al registrar gastos, recurrentes con confirmación, por cobrar (gastos compartidos), recordatorios, informe PDF, widget nativo, PIN + huella, respaldo/restauración JSON, exportación CSV.
-
-## Pendiente
-Informes Excel, asistente, retos y sincronización en la nube.
-
-## Notas
-- La base se recrea si cambia el esquema (etapa de desarrollo). Haz respaldo antes de actualizar el APK.
-- El widget muestra saldos aunque haya PIN. El PIN no cifra la base ni el respaldo.
+## Qué incluye (v1.0)
+Ingresos y gastos por categorías, gastos fijos con botón «Pagar» (al registrar un ingreso eliges cuáles pagar y se descuentan de tu dinero disponible), dinero disponible y límite diario, cuentas y transferencias, metas, deudas con simulador de pago, por cobrar, calendario, escaneo de facturas, widget de tres tamaños, asistente local, análisis, PIN y huella, respaldo, importación CSV, informes PDF y Excel.
+Se eliminaron el presupuesto, el plan de distribución y los bolsillos.

@@ -66,7 +66,7 @@ object Report {
         return Range(start, end, label)
     }
 
-    fun build(txs: List<Tx>, pockets: List<Pocket>, debts: List<Debt>, kind: String, offset: Int): ByteArray {
+    fun build(txs: List<Tx>, debts: List<Debt>, kind: String, offset: Int): ByteArray {
         val r = range(kind, offset)
         val inRange = txs.filter { it.dateMillis in r.start..r.end }.sortedBy { it.dateMillis }
         val income = inRange.filter { it.type == "INCOME" }.sumOf { it.amount }
@@ -107,10 +107,6 @@ object Report {
         }
         y += 8f
 
-        if (kind == "MONTH") {
-            val c = closing(txs, pockets, offset)
-            line("Presupuestos: ${c.budgetsOk} cumplidos, ${c.budgetsOver} excedidos", normal, 22f)
-        }
         line("Deudas pendientes hoy: ${money(debts.sumOf { it.remaining })}", normal, 24f)
 
         line("Movimientos del período", head, 20f)

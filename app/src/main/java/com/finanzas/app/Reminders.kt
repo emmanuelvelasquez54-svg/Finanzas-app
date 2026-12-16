@@ -36,23 +36,6 @@ object Reminders {
         }
     }
 
-    /** Avisa una sola vez por nivel (75, 90, 100%) y por mes cuando un presupuesto se acerca a su límite. */
-    suspend fun budgetAlerts(c: Context) {
-        if (!enabled(c)) return
-        val dao = AppDb.get(c).dao()
-        val txs = dao.allTxs()
-        val p = prefs(c)
-        for (pocket in dao.allPockets().filter { it.kind == "SPEND" && it.monthlyTarget > 0 }) {
-            val spent = txs.filter { it.pocketId == pocket.id && it.type == "EXPENSE" && isThisMonth(it.dateMillis) }.sumOf { it.amount }
-            val pct = (spent * 100 / pocket.monthlyTarget).toInt()
-            val level = when { pct >= 100 -> 100; pct >= 90 -> 90; pct >= 75 -> 75; else -> 0 }
-            val key = "ba_${pocket.id}_${currentYm()}"
-            if (level > p.getInt(key, 0)) {
-                p.edit().putInt(key, level).apply()
-                notify(c, "${pocket.name}: llevas el $pct% de tu presupuesto (${money(spent)} de ${money(pocket.monthlyTarget)}).", 100 + pocket.id.toInt())
-            }
-        }
-    }
 
     fun notify(c: Context, text: String, id: Int = 1) {
         if (Build.VERSION.SDK_INT >= 33 &&

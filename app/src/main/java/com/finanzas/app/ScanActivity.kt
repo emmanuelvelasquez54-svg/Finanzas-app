@@ -65,14 +65,14 @@ class ScanActivity : ComponentActivity() {
         setContent {
             FinanzasTheme {
                 val accounts by repo.dao.accounts().collectAsState(initial = emptyList())
-                val pockets by repo.dao.pockets().collectAsState(initial = emptyList())
+                val recurrings by repo.dao.recurrings().collectAsState(initial = emptyList())
                 val txs by repo.dao.txs().collectAsState(initial = emptyList())
                 val goals by repo.dao.goals().collectAsState(initial = emptyList())
                 when (stage) {
                     "choose" -> AlertDialog(
                         onDismissRequest = { finish() },
                         title = { Text("Escanear factura") },
-                        text = { Text("La app lee el total, el comercio y la fecha. Tú confirmas antes de guardar, y el valor se suma a tu presupuesto gastado.") },
+                        text = { Text("La app lee el total, el comercio y la fecha. Tú confirmas antes de guardar, y se registra como gasto, descontándolo de tu dinero disponible.") },
                         confirmButton = {
                             TextButton(onClick = {
                                 photoFile.delete()
@@ -96,18 +96,17 @@ class ScanActivity : ComponentActivity() {
                             finish()
                         }
                     } else if (accounts.isNotEmpty()) {
-                        val s = summary(accounts, txs, pockets, goals, Payday.daysLeft(Payday.freq(applicationContext)))
+                        val s = summary(accounts, txs, goals, recurrings, Payday.daysLeft(Payday.freq(applicationContext)))
                         val desc = parsed.merchant + (parsed.dateMillis?.let { " (factura del ${dateLabel(it)})" } ?: "")
-                        AddDialog(accounts, pockets, "EXPENSE",
+                        AddDialog(accounts, expenseCategories(txs, recurrings), incomeCategories(txs), "EXPENSE",
                             initialAmount = parsed.amount, initialCategory = parsed.category, initialDesc = desc,
-                            title = "Confirma la factura", note = note, hint = spendHints(s, pockets, txs),
+                            title = "Confirma la factura", note = note, hint = spendHints(s),
                             onDismiss = { attachment?.let { File(it).delete() }; finish() }
                         ) { type, amount, cat, acc, d ->
                             lifecycleScope.launch {
                                 val msg = repo.addTx(type, amount, cat, acc, d, attachment)
                                 FinanzasWidget.refreshAll(applicationContext)
                                 if (msg != null) android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_LONG).show()
-                                Reminders.budgetAlerts(applicationContext)
                                 finish()
                             }
                         }

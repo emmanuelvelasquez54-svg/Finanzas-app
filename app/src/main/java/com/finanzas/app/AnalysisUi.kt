@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun AnalysisScreen(
-    s: Summary, txs: List<Tx>, pockets: List<Pocket>, debts: List<Debt>, goals: List<Goal>,
+    s: Summary, txs: List<Tx>, debts: List<Debt>, goals: List<Goal>,
     accounts: List<Account>, recurrings: List<Recurring>, receivables: List<Receivable>
 ) {
     var sub by remember { mutableIntStateOf(0) }
@@ -26,23 +26,23 @@ fun AnalysisScreen(
             names.forEachIndexed { i, n -> FilterChip(sub == i, { sub = i }, label = { Text(n) }) }
         }
         when (sub) {
-            0 -> AssistantTab(AssistantData(s, accounts, txs, pockets, debts, goals, recurrings, receivables))
+            0 -> AssistantTab(AssistantData(s, accounts, txs, debts, goals, recurrings, receivables))
             1 -> StatsScreen(txs)
-            2 -> ClosingTab(txs, pockets, debts)
-            3 -> HealthTab(s, txs, pockets, debts)
+            2 -> ClosingTab(txs, debts)
+            3 -> HealthTab(s, txs, recurrings, debts)
             4 -> AntTab(txs)
             5 -> ProjectionTab(s, txs, debts)
-            6 -> SimulatorTab(s, debts, pockets)
-            7 -> ChallengesTab(txs, pockets)
+            6 -> SimulatorTab(s, debts)
+            7 -> ChallengesTab(txs, recurrings)
             else -> DebtPayoffTab(debts)
         }
     }
 }
 
 @Composable
-private fun ClosingTab(txs: List<Tx>, pockets: List<Pocket>, debts: List<Debt>) {
+private fun ClosingTab(txs: List<Tx>, debts: List<Debt>) {
     var offset by remember { mutableIntStateOf(1) }
-    val c = remember(txs, pockets, offset) { closing(txs, pockets, offset) }
+    val c = remember(txs, offset) { closing(txs, offset) }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text("Cierre mensual", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
         item {
@@ -69,18 +69,18 @@ private fun ClosingTab(txs: List<Tx>, pockets: List<Pocket>, debts: List<Debt>) 
         }
         item {
             Panel {
-                Text("Presupuestos: ${c.budgetsOk} cumplidos · ${c.budgetsOver} excedidos")
+                Text("Pagos de deudas y obligaciones: ${money(c.obligPaid)}")
                 Text("Obligaciones pagadas: ${money(c.obligPaid)}")
                 Text("Deudas pendientes hoy: ${money(debts.sumOf { it.remaining })}", color = Silver)
             }
         }
-        item { Text("Este cierre es solo de lectura: no modifica presupuestos ni movimientos.", color = Silver, fontSize = 12.sp) }
+        item { Text("Este cierre es solo de lectura: no modifica tus movimientos.", color = Silver, fontSize = 12.sp) }
     }
 }
 
 @Composable
-private fun HealthTab(s: Summary, txs: List<Tx>, pockets: List<Pocket>, debts: List<Debt>) {
-    val f = remember(txs, pockets, debts, s) { healthFactors(s, txs, pockets, debts) }
+private fun HealthTab(s: Summary, txs: List<Tx>, recurrings: List<Recurring>, debts: List<Debt>) {
+    val f = remember(txs, recurrings, debts, s) { healthFactors(s, txs, recurrings, debts) }
     val total = f.sumOf { it.score }
     val col = when { total >= 70 -> Green; total >= 40 -> Amber; else -> Red }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -148,7 +148,7 @@ private fun ProjectionTab(s: Summary, txs: List<Tx>, debts: List<Debt>) {
 }
 
 @Composable
-private fun SimulatorTab(s: Summary, debts: List<Debt>, pockets: List<Pocket>) {
+private fun SimulatorTab(s: Summary, debts: List<Debt>) {
     var name by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("") }
     var n by remember { mutableStateOf("1") }
@@ -160,7 +160,7 @@ private fun SimulatorTab(s: Summary, debts: List<Debt>, pockets: List<Pocket>) {
         item { NumField("Número de cuotas (1 = de contado)", n) { n = it.take(2) } }
         item {
             Button(enabled = (price.toLongOrNull() ?: 0L) > 0, onClick = {
-                res = evaluatePurchase(price.toLong(), n.toIntOrNull() ?: 1, s, debts, pockets)
+                res = evaluatePurchase(price.toLong(), n.toIntOrNull() ?: 1, s, debts)
             }, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Analizar") }
         }
         res?.let { r ->
@@ -215,7 +215,7 @@ private fun AssistantTab(d: AssistantData) {
 }
 
 @Composable
-private fun ChallengesTab(txs: List<Tx>, pockets: List<Pocket>) {
+private fun ChallengesTab(txs: List<Tx>, recurrings: List<Recurring>) {
     val tz = java.util.TimeZone.getDefault()
     val day = 86_400_000L
     fun key(ms: Long) = (ms + tz.getOffset(ms)) / day
@@ -224,7 +224,7 @@ private fun ChallengesTab(txs: List<Tx>, pockets: List<Pocket>) {
     var streak = 0
     var k = if (today in days) today else today - 1
     while (k in days) { streak++; k-- }
-    val b = budgetStat(pockets, txs)
+    val fs = fixedStat(recurrings)
     val inc = monthSum(txs, "INCOME"); val exp = monthSum(txs, "EXPENSE")
 
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -239,13 +239,11 @@ private fun ChallengesTab(txs: List<Tx>, pockets: List<Pocket>) {
         }
         item {
             Panel {
-                Text("Cumple tu presupuesto del mes", fontWeight = FontWeight.SemiBold)
-                if (b.target <= 0) Text("Define tu presupuesto en Mi plan → Presupuesto para activar este reto.", color = Silver, fontSize = 12.sp)
+                Text("Paga tus gastos fijos del mes", fontWeight = FontWeight.SemiBold)
+                if (fs.count == 0) Text("Agrega tus gastos fijos en Mi dinero → Gastos fijos para activar este reto.", color = Silver, fontSize = 12.sp)
                 else {
-                    val pct = (b.spent * 100 / b.target).toInt()
-                    LinearProgressIndicator(progress = { (b.spent.toFloat() / b.target).coerceIn(0f, 1f) },
-                        color = if (pct > 100) Red else Green, modifier = Modifier.fillMaxWidth())
-                    Text(if (pct <= 100) "Vas en $pct%: dentro del presupuesto." else "Superaste el presupuesto en ${money(b.spent - b.target)}. Puede pasar; el próximo mes lo ajustas.", color = Silver, fontSize = 12.sp)
+                    LinearProgressIndicator(progress = { fs.paidCount.toFloat() / fs.count }, color = Green, modifier = Modifier.fillMaxWidth())
+                    Text(if (fs.paidCount == fs.count) "¡Logrado! Pagaste los ${fs.count} gastos fijos." else "Llevas ${fs.paidCount} de ${fs.count} pagados.", color = Silver, fontSize = 12.sp)
                 }
             }
         }

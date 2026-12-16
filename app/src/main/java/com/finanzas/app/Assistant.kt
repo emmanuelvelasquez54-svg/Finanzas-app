@@ -4,7 +4,7 @@ import java.text.Normalizer
 import java.util.Calendar
 
 class AssistantData(
-    val s: Summary, val accounts: List<Account>, val txs: List<Tx>, val pockets: List<Pocket>,
+    val s: Summary, val accounts: List<Account>, val txs: List<Tx>,
     val debts: List<Debt>, val goals: List<Goal>, val recurrings: List<Recurring>, val receivables: List<Receivable>
 )
 
@@ -16,7 +16,7 @@ val assistantSuggestions = listOf(
     "¿Cuánto he ahorrado?",
     "¿Cómo ha cambiado mi situación?",
     "¿Qué gastos podría reducir?",
-    "¿Cómo organizo mi próximo ingreso?"
+    "¿Qué gastos fijos me faltan por pagar?"
 )
 
 private fun norm(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()
@@ -41,9 +41,9 @@ fun assistantAnswer(question: String, d: AssistantData): String {
                 ".\nCálculo: suma de tus gastos del mes agrupados por categoría."
         }
         has("puedo gastar", "limite", "me alcanza") -> {
-            "Hoy puedes gastar ${money(d.s.daily)}; esta semana ${money(d.s.weekly)}; este mes ${money(d.s.spendable)}.\n" +
-                "Cálculo: tu dinero libre (${money(maxOf(d.s.free, 0L))}) más tus bolsillos de gasto, dividido entre los ${d.s.daysLeft} días que quedan del mes. " +
-                "No incluye lo apartado para obligaciones, ahorro ni metas."
+            "Hoy puedes gastar ${money(d.s.daily)}; esta semana ${money(d.s.weekly)}; en total ${money(d.s.spendable)}.\n" +
+                "Cálculo: tu dinero disponible (${money(maxOf(d.s.free, 0L))}) menos los gastos fijos pendientes (${money(d.s.pendingFixed)}), dividido entre los ${d.s.daysLeft} días que quedan del período. " +
+                "No incluye lo que tienes apartado en metas."
         }
         has("gaste", "gasto", "gastado") -> {
             when {
@@ -60,7 +60,15 @@ fun assistantAnswer(question: String, d: AssistantData): String {
             }
         }
         has("disponible", "cuanto tengo", "saldo", "dinero tengo") -> {
-            "En tus cuentas tienes ${money(d.s.total)}. De eso, ${money(d.s.reserved)} está apartado (obligaciones, ahorro, metas) y ${money(maxOf(d.s.free, 0L))} está libre sin asignar."
+            "En tus cuentas tienes ${money(d.s.total)}. Tienes ${money(d.s.reserved)} apartado en metas, así que tu dinero disponible es ${money(d.s.free)}.\n" +
+                "Gastos fijos pendientes: ${money(d.s.pendingFixed)}; después de pagarlos te quedarían ${money(d.s.free - d.s.pendingFixed)}."
+        }
+        has("fijo", "organiz", "ingreso") -> {
+            val pend = d.recurrings.filter { it.type == "EXPENSE" && !isPaid(it) }.sortedBy { it.dayOfMonth }
+            if (pend.isEmpty()) "No tienes gastos fijos pendientes este mes (o aún no has registrado ninguno en Mi dinero → Gastos fijos)."
+            else "Te faltan por pagar ${money(pend.sumOf { it.amount })} en gastos fijos:\n" +
+                pend.joinToString("\n") { "• ${it.name}: ${money(it.amount)} (día ${it.dayOfMonth})" } +
+                "\nCuando recibas un ingreso, la app te deja elegir cuáles pagar; también puedes hacerlo en Mi dinero → Gastos fijos."
         }
         has("pago", "proximo", "vence", "vencimiento", "deuda", "debo") -> {
             val due = d.debts.filter { it.remaining > 0 }.sortedBy { daysUntil(it.dueDay) }
@@ -76,9 +84,8 @@ fun assistantAnswer(question: String, d: AssistantData): String {
             sb.toString()
         }
         has("ahorr") -> {
-            val saved = d.pockets.filter { it.kind == "SAVE" }.sumOf { maxOf(it.balance, 0L) }
             val goals = d.goals.sumOf { it.saved }
-            "Tienes ${money(saved)} en bolsillos de ahorro y ${money(goals)} en metas (total ${money(saved + goals)}).\n" +
+            "Tienes ${money(goals)} apartado en metas.\n" +
                 (if (d.goals.isNotEmpty()) "Metas: " + d.goals.joinToString("; ") { "${it.name} ${if (it.target > 0) it.saved * 100 / it.target else 0}%" } else "Aún no has creado metas.")
         }
         has("cambiado", "evolucion", "situacion", "mes pasado", "compar") -> {
@@ -94,16 +101,6 @@ fun assistantAnswer(question: String, d: AssistantData): String {
             else "Tus mayores gastos son ${top.joinToString(" y ") { "${it.first} (${money(it.second)})" }}; revisa si alguno tiene margen sin afectar lo esencial.\n" +
                 (if (ants.isNotEmpty()) "También hay gastos pequeños repetidos: " + ants.joinToString("; ") { "${it.category} (${it.count} veces, ${money(it.total)} en 30 días)" } + "." else "No se detectan gastos hormiga importantes.") +
                 "\nSon observaciones sobre tus datos, no una orden: tú decides."
-        }
-        has("organiz", "distribu", "ingreso", "presupuesto") -> {
-            val free = maxOf(d.s.free, 0L)
-            if (free <= 0) "Ahora no tienes dinero libre por asignar. Cuando registres un ingreso, ve a Mi plan → Plan para repartirlo."
-            else {
-                val plan = buildPlan(free, d.s, d.debts, d.pockets, d.goals)
-                if (plan.isEmpty()) "Tienes ${money(free)} libres, pero no hay presupuestos, deudas ni metas a las que asignarlos. Empieza en Mi plan → Presupuesto."
-                else "Con tus ${money(free)} libres, la propuesta sería:\n" + plan.joinToString("\n") { "• ${it.label}: ${money(it.amount)}" } +
-                    "\nPuedes aceptarla o editarla en Mi plan → Plan."
-            }
         }
         has("cobrar", "me deben", "deben") -> {
             val open = d.receivables.filter { !it.settled }

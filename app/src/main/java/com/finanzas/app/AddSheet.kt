@@ -66,7 +66,7 @@ private fun Chip2(label: String, selected: Boolean, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddDialog(
-    accounts: List<Account>, pockets: List<Pocket>, initialType: String,
+    accounts: List<Account>, expenseCats: List<String>, incomeCats: List<String>, initialType: String,
     initialAmount: Long = 0L, initialCategory: String = "", initialDesc: String = "", initialAccount: Long = 0L,
     title: String = "Registrar movimiento", note: String? = null,
     hint: ((String, String, Long) -> List<Hint>)? = null,
@@ -78,9 +78,7 @@ fun AddDialog(
     var desc by remember { mutableStateOf(initialDesc) }
     var accId by remember { mutableLongStateOf(if (initialAccount != 0L) initialAccount else accounts.firstOrNull()?.id ?: 0L) }
     val v = digits.toLongOrNull() ?: 0L
-    val cats = if (type == "EXPENSE")
-        (pockets.filter { it.kind == "SPEND" }.map { it.name } + listOf("Salud", "Servicios públicos", "Otros")).distinct()
-    else listOf("Salario", "Trabajo independiente", "Ventas", "Otros ingresos")
+    val cats = if (type == "EXPENSE") expenseCats else incomeCats
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(

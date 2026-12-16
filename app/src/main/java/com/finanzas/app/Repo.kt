@@ -7,74 +7,65 @@ import org.json.JSONObject
 class Repo(val db: AppDb) {
     val dao = db.dao()
 
+
+
+
+
+
+
     suspend fun seedIfEmpty() {
         if (dao.accountCount() > 0) return
-        db.withTransaction {
-            dao.insertAccount(Account(name = "Efectivo", type = "EFECTIVO", initialBalance = 0))
-            dao.insertPocket(Pocket(name = "Obligaciones", kind = "OBLIG"))
-            dao.insertPocket(Pocket(name = "Alimentación", kind = "SPEND"))
-            dao.insertPocket(Pocket(name = "Transporte", kind = "SPEND"))
-            dao.insertPocket(Pocket(name = "Servicios públicos", kind = "SPEND"))
-            dao.insertPocket(Pocket(name = "Salud", kind = "SPEND"))
-            dao.insertPocket(Pocket(name = "Gastos personales", kind = "SPEND"))
-            dao.insertPocket(Pocket(name = "Entretenimiento", kind = "SPEND"))
-            dao.insertPocket(Pocket(name = "Otros", kind = "SPEND"))
-            dao.insertPocket(Pocket(name = "Ahorro", kind = "SAVE"))
-            dao.insertPocket(Pocket(name = "Fondo de emergencia", kind = "SAVE"))
-        }
+        dao.insertAccount(Account(name = "Efectivo", type = "EFECTIVO", initialBalance = 0))
     }
 
     private suspend fun addTxInternal(type: String, amount: Long, category: String, accountId: Long, desc: String, debtId: Long? = null, attachment: String? = null, dateMillis: Long = System.currentTimeMillis()) {
-        var pid: Long? = null
-        if (type == "EXPENSE") {
-            val p = dao.pocketByName(category)
-            if (p != null) {
-                pid = p.id
-                dao.updatePocket(p.copy(balance = p.balance - amount))
-            }
-        }
         dao.insertTx(Tx(type = type, amount = amount, category = category.ifBlank { "Otros" },
-            accountId = accountId, description = desc, dateMillis = dateMillis,
-            pocketId = pid, debtId = debtId, attachment = attachment))
+            accountId = accountId, description = desc, dateMillis = dateMillis, debtId = debtId, attachment = attachment))
     }
 
-    /** Registra el movimiento. Devuelve un aviso si el gasto hizo cruzar el 50, 75, 90 o 100% de un presupuesto. */
+    /** Registra un ingreso o un gasto. Se refleja de inmediato en el dinero disponible. */
     suspend fun addTx(type: String, amount: Long, category: String, accountId: Long, desc: String, attachment: String? = null): String? {
         if (amount <= 0 || accountId == 0L) return null
-        var alert: String? = null
-        db.withTransaction {
-            addTxInternal(type, amount, category, accountId, desc, null, attachment)
-            if (type == "EXPENSE") {
-                val p = dao.pocketByName(category.ifBlank { "Otros" })
-                if (p != null && p.monthlyTarget > 0) {
-                    val spent = dao.allTxs().filter { it.pocketId == p.id && it.type == "EXPENSE" && isThisMonth(it.dateMillis) }.sumOf { it.amount }
-                    val before = (spent - amount) * 100 / p.monthlyTarget
-                    val after = spent * 100 / p.monthlyTarget
-                    val th = listOf(100, 90, 75, 50).firstOrNull { before < it && after >= it }
-                    if (th != null) alert = if (th >= 100) "Presupuesto de ${p.name} agotado." else "Llegaste al $th% del presupuesto de ${p.name}."
-                }
-            }
-        }
-        return alert
-    }
-
-    suspend fun setPocketTarget(id: Long, target: Long) {
-        dao.pocketById(id)?.let { dao.updatePocket(it.copy(monthlyTarget = target)) }
+        db.withTransaction { addTxInternal(type, amount, category, accountId, desc, null, attachment) }
+        return null
     }
 
     suspend fun deleteTx(t: Tx) = db.withTransaction {
-        t.pocketId?.let { id -> dao.pocketById(id)?.let { dao.updatePocket(it.copy(balance = it.balance + t.amount)) } }
         t.debtId?.let { id -> dao.debtById(id)?.let { dao.updateDebt(it.copy(remaining = it.remaining + t.amount)) } }
         dao.deleteTx(t)
         // El archivo de la factura se conserva para poder deshacer; la pantalla lo borra al cerrar el aviso.
     }
 
-    /** Deshacer una eliminación: vuelve a insertar el movimiento y reaplica su efecto en bolsillos y deudas. */
+    /** Deshacer una eliminación: vuelve a insertar el movimiento y reaplica su efecto en deudas. */
     suspend fun restoreTx(t: Tx) = db.withTransaction {
-        t.pocketId?.let { id -> dao.pocketById(id)?.let { dao.updatePocket(it.copy(balance = it.balance - t.amount)) } }
         t.debtId?.let { id -> dao.debtById(id)?.let { dao.updateDebt(it.copy(remaining = maxOf(it.remaining - t.amount, 0L))) } }
         val keep = t.attachment?.takeIf { java.io.File(it).exists() }
         dao.insertTx(t.copy(attachment = keep))
+    }
+
+    suspend fun editTx(old: Tx, type: String, amount: Long, category: String, accountId: Long, desc: String) {
+        if (amount <= 0 || accountId == 0L || old.type == "TRANSFER" || old.debtId != null) return
+        dao.updateTx(old.copy(type = type, amount = amount, category = category.ifBlank { "Otros" },
+            accountId = accountId, description = desc, pocketId = null))
+    }
+
+    /** Edita un gasto fijo. */
+    suspend fun updateRecurring(id: Long, name: String, amount: Long, day: Int, accountId: Long, category: String) {
+        if (name.isBlank() || amount <= 0 || accountId == 0L) return
+        val cur = dao.allRecurrings().firstOrNull { it.id == id } ?: return
+        dao.updateRecurring(cur.copy(name = name.trim(), amount = amount, dayOfMonth = day.coerceIn(1, 31),
+            accountId = accountId, category = category.ifBlank { "Gastos fijos" }))
+    }
+
+    /** Paga gastos fijos: cada uno se registra como gasto y se descuenta del dinero de su cuenta. No paga dos veces el mismo mes. */
+    suspend fun payFixed(items: List<Recurring>) = db.withTransaction {
+        val now = currentYm()
+        for (item in items) {
+            val cur = dao.allRecurrings().firstOrNull { it.id == item.id } ?: continue
+            if (cur.type != "EXPENSE" || cur.lastKey == now) continue
+            addTxInternal("EXPENSE", cur.amount, cur.category, cur.accountId, cur.name)
+            dao.updateRecurring(cur.copy(lastKey = now))
+        }
     }
 
     suspend fun setAttachment(txId: Long, path: String?) {
@@ -120,14 +111,6 @@ class Repo(val db: AppDb) {
             category = category.ifBlank { "Otros" }, accountId = accountId, dayOfMonth = day.coerceIn(1, 31)))
     }
 
-    suspend fun editTx(old: Tx, type: String, amount: Long, category: String, accountId: Long, desc: String) {
-        if (amount <= 0 || accountId == 0L || old.type == "TRANSFER" || old.debtId != null) return
-        db.withTransaction {
-            old.pocketId?.let { id -> dao.pocketById(id)?.let { dao.updatePocket(it.copy(balance = it.balance + old.amount)) } }
-            dao.deleteTx(old)
-            addTxInternal(type, amount, category, accountId, desc, null, old.attachment, old.dateMillis)
-        }
-    }
 
     suspend fun transfer(from: Long, to: Long, amount: Long) {
         if (amount <= 0 || from == to) return
@@ -140,14 +123,7 @@ class Repo(val db: AppDb) {
         dao.insertAccount(Account(name = name.trim(), type = "CUENTA", initialBalance = initial))
     }
 
-    suspend fun adjustPocket(id: Long, delta: Long) = db.withTransaction {
-        dao.pocketById(id)?.let { dao.updatePocket(it.copy(balance = it.balance + delta)) }
-    }
 
-    suspend fun addPocket(name: String, kind: String, target: Long) {
-        if (name.isBlank() || dao.pocketByName(name.trim()) != null) return
-        dao.insertPocket(Pocket(name = name.trim(), kind = kind, monthlyTarget = target))
-    }
 
     suspend fun addGoal(name: String, target: Long) {
         if (name.isBlank() || target <= 0) return
@@ -190,28 +166,7 @@ class Repo(val db: AppDb) {
         dao.updateReceivable(rc.copy(settled = true))
     }
 
-    suspend fun applyBudget(lines: List<BudgetLine>) = db.withTransaction {
-        for (l in lines) {
-            if (l.kind == "INFO") continue
-            val p = dao.pocketByName(l.name)
-            if (p != null) dao.updatePocket(p.copy(monthlyTarget = l.amount))
-            else dao.insertPocket(Pocket(name = l.name, kind = l.kind, monthlyTarget = l.amount))
-        }
-    }
 
-    suspend fun applyPlan(lines: List<PlanLine>) = db.withTransaction {
-        for (l in lines) {
-            if (l.amount <= 0) continue
-            if (l.pocketName != null) {
-                val p = dao.pocketByName(l.pocketName)
-                if (p != null) dao.updatePocket(p.copy(balance = p.balance + l.amount))
-                else dao.insertPocket(Pocket(name = l.pocketName,
-                    kind = if (l.pocketName == "Obligaciones") "OBLIG" else "SPEND", balance = l.amount))
-            } else if (l.goalId != null) {
-                dao.goalById(l.goalId)?.let { dao.updateGoal(it.copy(saved = it.saved + l.amount)) }
-            }
-        }
-    }
 
     // ---------- Respaldo ----------
     suspend fun exportJson(): String {
