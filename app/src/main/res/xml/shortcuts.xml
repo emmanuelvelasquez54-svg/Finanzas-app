@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="gasto" android:enabled="true" android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/sc_gasto" android:shortcutLongLabel="@string/sc_gasto_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.finanzas.app"
+            android:targetClass="com.finanzas.app.QuickAddActivity">
+            <extra android:name="type" android:value="EXPENSE" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="ingreso" android:enabled="true" android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/sc_ingreso" android:shortcutLongLabel="@string/sc_ingreso_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.finanzas.app"
+            android:targetClass="com.finanzas.app.QuickAddActivity">
+            <extra android:name="type" android:value="INCOME" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="factura" android:enabled="true" android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/sc_factura" android:shortcutLongLabel="@string/sc_factura_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.finanzas.app"
+            android:targetClass="com.finanzas.app.ScanActivity" />
+    </shortcut>
+</shortcuts>

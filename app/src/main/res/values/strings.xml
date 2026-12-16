@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Finanzas</string>
+    <string name="sc_gasto">Gasto</string>
+    <string name="sc_gasto_long">Registrar gasto</string>
+    <string name="sc_ingreso">Ingreso</string>
+    <string name="sc_ingreso_long">Registrar ingreso</string>
+    <string name="sc_factura">Factura</string>
+    <string name="sc_factura_long">Escanear factura</string>
+</resources>
